@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#15122a">
+  <meta name="description" content="Chinese Checkers: play against the computer or a friend, 2 to 6 players.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Checkers">
+  <title>Chinese Checkers</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== Setup menu ===== -->
+  <section id="menu" class="screen">
+    <div class="card">
+      <div class="logo" aria-hidden="true"></div>
+      <h1>Chinese Checkers</h1>
+      <p class="tag">Race all ten marbles across the star.</p>
+
+      <button id="resumeBtn" class="btn primary wide" hidden>Resume game</button>
+
+      <div class="group">
+        <div class="label">Quick start</div>
+        <div class="chips">
+          <button class="chip" data-preset="cpu">You vs Computer</button>
+          <button class="chip" data-preset="pass">Pass &amp; Play (2 friends)</button>
+          <button class="chip" data-preset="watch">Watch computers</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="label">Players</div>
+        <div class="seg" id="countSeg" role="group" aria-label="Number of players">
+          <button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="6">6</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="label">Seats <span class="hint">Pick Human or Computer for each colour</span></div>
+        <div id="seats"></div>
+      </div>
+
+      <label class="check" id="rotateRow">
+        <input type="checkbox" id="rotateChk">
+        <span>Turn the board to face each human player <em>(handy when passing a phone around)</em></span>
+      </label>
+
+      <button id="startBtn" class="btn primary wide">Start game</button>
+
+      <details class="rules">
+        <summary>How to play</summary>
+        <ul>
+          <li>Move a marble to an <b>adjacent empty hole</b>, <b>or</b> hop over a neighbouring marble (any colour) into the empty hole behind it. You can keep hopping in a chain, but you can't mix a step and a hop.</li>
+          <li>Get all 10 marbles into the triangle <b>directly opposite</b> your start corner to win.</li>
+          <li>If an opponent's marble is parked in your target triangle, it counts as filled, so you can't be blocked forever.</li>
+          <li>Tap a marble to see where it can go, then tap a highlighted hole.</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+
+  <!-- ===== Game ===== -->
+  <section id="game" class="screen" hidden>
+    <header class="topbar">
+      <button id="menuBtn" class="icon" aria-label="Menu" title="Menu">&#9776;</button>
+      <div class="title">Chinese Checkers</div>
+      <button id="soundBtn" class="icon" aria-label="Sound" title="Sound on/off">&#128266;</button>
+    </header>
+    <div class="side">
+      <div id="banner" class="banner"><span class="dot"></span><span class="txt"></span></div>
+      <div id="players" class="players"></div>
+      <div class="actions">
+        <button id="undoBtn" class="btn">&#8630; Undo</button>
+        <button id="hintBtn" class="btn">&#128161; Hint</button>
+        <button id="newBtn" class="btn">&#8635; New game</button>
+      </div>
+    </div>
+    <main class="boardwrap">
+      <svg id="board" viewBox="-7.15 -8.05 14.3 16.1" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Chinese checkers board"></svg>
+    </main>
+  </section>
+
+  <!-- ===== Overlays ===== -->
+  <div id="win" class="overlay" hidden>
+    <div class="confetti" id="confetti"></div>
+    <div class="modal">
+      <div class="crown">&#127942;</div>
+      <h2 id="winTitle">Blue wins!</h2>
+      <p id="winText"></p>
+      <div class="row">
+        <button id="winAgain" class="btn primary">Play again</button>
+        <button id="winView" class="btn">View board</button>
+        <button id="winMenu" class="btn">Menu</button>
+      </div>
+    </div>
+  </div>
+  <div id="ask" class="overlay" hidden>
+    <div class="modal small">
+      <h2 id="askTitle"></h2><p id="askText"></p>
+      <div class="row"><button id="askYes" class="btn primary">OK</button><button id="askNo" class="btn">Cancel</button></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+</div>
+<script src="js/engine.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

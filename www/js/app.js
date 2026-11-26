@@ -1,0 +1,395 @@
+/* Chinese Checkers - UI. Depends on CCEngine (engine.js) and CCAI (ai.js). */
+(function () {
+  'use strict';
+  const E = window.CCEngine, AI = window.CCAI;
+  const $ = (id) => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const SQ3_2 = Math.sqrt(3) / 2;
+  const pos = (c) => { const k = E.CELLS[c]; return { x: k.x + k.z / 2, y: k.z * SQ3_2 }; };
+  const COLORS = E.COLORS;
+  const LEVELS = ['easy', 'medium', 'hard'];
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+  // ---------------- settings ----------------
+  const defaults = () => ({
+    n: 2, rotate: false,
+    seats: [{ type: 'human', level: 'medium' }, { type: 'cpu', level: 'medium' }, { type: 'cpu', level: 'medium' },
+            { type: 'cpu', level: 'medium' }, { type: 'cpu', level: 'medium' }, { type: 'cpu', level: 'medium' }],
+  });
+  let cfg = load('cc.settings') || defaults();
+  function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  function drop(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+  if (!cfg || !cfg.seats || cfg.seats.length < 6 || ![2, 3, 4, 6].includes(cfg.n)) cfg = defaults();
+
+  // ---------------- sound ----------------
+  let audio = null, soundOn = load('cc.sound') !== false;
+  function tone(freq, dur, type, vol, when) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t = audio.currentTime + (when || 0), o = audio.createOscillator(), g = audio.createGain();
+      o.type = type || 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol || 0.08, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) { /* no audio */ }
+  }
+  const sfx = {
+    select: () => tone(520, 0.07, 'triangle', 0.06),
+    hop: (i) => tone(420 + i * 70, 0.09, 'triangle', 0.09),
+    land: () => tone(300, 0.12, 'sine', 0.1),
+    win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, 'triangle', 0.1, i * 0.14)),
+  };
+  function syncSoundBtn() { $('soundBtn').textContent = soundOn ? '\u{1F50A}' : '\u{1F507}'; }
+
+  // ---------------- menu ----------------
+  function seatInfo(i) { const tip = E.SEATS_BY_COUNT[cfg.n][i]; return { tip, color: COLORS[tip] }; }
+  function renderMenu() {
+    document.querySelectorAll('#countSeg button').forEach((b) => b.classList.toggle('on', +b.dataset.n === cfg.n));
+    const box = $('seats'); box.innerHTML = '';
+    for (let i = 0; i < cfg.n; i++) {
+      const { color } = seatInfo(i), st = cfg.seats[i];
+      const row = document.createElement('div');
+      row.className = 'seat' + (st.type === 'cpu' ? ' cpu' : '');
+      row.innerHTML = `<span class="sw" style="background:${color.hex}"></span>
+        <span class="nm">${color.name}<small>${i === 0 ? 'Moves first' : 'Seat ' + (i + 1)}</small></span><span class="spacer"></span>
+        <span class="seg type"><button data-t="human" class="${st.type === 'human' ? 'on' : ''}">Human</button><button data-t="cpu" class="${st.type === 'cpu' ? 'on' : ''}">Computer</button></span>
+        <span class="seg lv">${LEVELS.map((l) => `<button data-l="${l}" class="${st.level === l ? 'on' : ''}">${cap(l)}</button>`).join('')}</span>`;
+      row.querySelectorAll('.type button').forEach((b) => (b.onclick = () => { st.type = b.dataset.t; renderMenu(); }));
+      row.querySelectorAll('.lv button').forEach((b) => (b.onclick = () => { st.level = b.dataset.l; renderMenu(); }));
+      box.appendChild(row);
+    }
+    const humans = cfg.seats.slice(0, cfg.n).filter((s) => s.type === 'human').length;
+    $('rotateRow').hidden = humans < 2;
+    $('rotateChk').checked = !!cfg.rotate;
+    $('startBtn').textContent = humans === 0 ? 'Watch computers play' : 'Start game';
+    const sv = load('cc.save');
+    $('resumeBtn').hidden = !(sv && sv.moves && sv.moves.length);
+  }
+  document.querySelectorAll('#countSeg button').forEach((b) => (b.onclick = () => { cfg.n = +b.dataset.n; renderMenu(); }));
+  $('rotateChk').onchange = (e) => { cfg.rotate = e.target.checked; };
+  document.querySelectorAll('[data-preset]').forEach((b) => (b.onclick = () => {
+    const p = b.dataset.preset, lv = cfg.seats[1].level;
+    cfg.n = 2;
+    cfg.seats.forEach((s, i) => { s.type = i === 0 && p !== 'watch' ? 'human' : (i === 1 && p === 'pass' ? 'human' : 'cpu'); });
+    cfg.rotate = false; cfg.seats[1].level = lv;
+    renderMenu();
+  }));
+  $('startBtn').onclick = () => { store('cc.settings', cfg); startGame(cfg, []); };
+  $('resumeBtn').onclick = () => { const sv = load('cc.save'); if (sv) startGame(sv.cfg, sv.moves); };
+
+  // ---------------- game ----------------
+  let G = null;          // game session
+  let busy = false;      // animating a move
+  let sel = null, targets = [], hintMv = null;
+  let aiTimer = 0, gen = 0;
+  let viewAngle = 0, viewTip = -1;
+  let lastMove = null;
+  const svg = $('board');
+  const L = {}; // svg layers
+
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs || {}) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function shade(hex, f) { // f<0 darken, f>0 lighten
+    const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const t = f < 0 ? 0 : 255, a = Math.abs(f);
+    r = Math.round((t - r) * a + r); g = Math.round((t - g) * a + g); b = Math.round((t - b) * a + b);
+    return `rgb(${r},${g},${b})`;
+  }
+  function buildBoard() {
+    svg.innerHTML = '';
+    const defs = el('defs', {}, svg);
+    COLORS.forEach((c, t) => {
+      const g = el('radialGradient', { id: 'g' + t, cx: '.35', cy: '.3', r: '.8' }, defs);
+      el('stop', { offset: '0', 'stop-color': shade(c.hex, 0.55) }, g);
+      el('stop', { offset: '.45', 'stop-color': c.hex }, g);
+      el('stop', { offset: '1', 'stop-color': shade(c.hex, -0.5) }, g);
+    });
+    const fl = el('filter', { id: 'shadow', x: '-30%', y: '-30%', width: '160%', height: '160%' }, defs);
+    el('feDropShadow', { dx: '0.04', dy: '0.09', stdDeviation: '0.06', 'flood-color': '#000', 'flood-opacity': '.55' }, fl);
+    const bg = el('linearGradient', { id: 'wood', x1: '0', y1: '0', x2: '1', y2: '1' }, defs);
+    el('stop', { offset: '0', 'stop-color': '#3d3377' }, bg); el('stop', { offset: '1', 'stop-color': '#2a2257' }, bg);
+
+    L.rot = el('g', { id: 'rot' }, svg);
+    // star body: two big triangles with rounded joins
+    const tri = (tips) => tips.map((t) => { const p = pos(E.TIP_CELL[t]); return p.x + ',' + p.y; }).join(' ');
+    const body = el('g', { fill: 'url(#wood)', stroke: 'url(#wood)', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, L.rot);
+    el('polygon', { points: tri([1, 3, 5]) }, body); el('polygon', { points: tri([0, 2, 4]) }, body);
+    L.holes = el('g', {}, L.rot); L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
+    L.fx = el('g', {}, L.rot); L.anim = el('g', {}, L.rot); L.hits = el('g', {}, L.rot);
+    for (const k of E.CELLS) {
+      const p = pos(k.id);
+      el('circle', { cx: p.x, cy: p.y, r: 0.36, class: 'hole', id: 'h' + k.id }, L.holes);
+      const h = el('circle', { cx: p.x, cy: p.y, r: 0.5, class: 'hit', 'data-c': k.id }, L.hits);
+      h.addEventListener('click', () => onCell(k.id));
+    }
+  }
+  function paintHomes() {
+    E.CELLS.forEach((k) => { const h = $('h' + k.id); h.removeAttribute('style'); h.setAttribute('class', 'hole'); });
+    G.state.seats.forEach((tip) => {
+      E.HOME[tip].forEach((c) => {
+        const h = $('h' + c), col = COLORS[tip].hex;
+        h.setAttribute('class', 'hole home');
+        h.style.stroke = col; h.style.fill = col + '2e';
+      });
+    });
+  }
+  function marbleEl(tip, x, y) {
+    const g = el('g', { class: 'marble', transform: `translate(${x},${y})`, filter: 'url(#shadow)' });
+    const inner = el('g', { class: 'inner' }, g); // counter-rotated so the light always comes from the top-left
+    inner.style.transform = `rotate(${-viewAngle}deg)`;
+    el('circle', { r: 0.42, fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.03 }, inner);
+    el('ellipse', { cx: -0.13, cy: -0.16, rx: 0.12, ry: 0.07, class: 'hl', transform: 'rotate(-35 -0.13 -0.16)' }, inner);
+    return g;
+  }
+  function renderMarbles() {
+    L.marbles.innerHTML = '';
+    const s = G.state;
+    for (let p = 0; p < s.n; p++) for (const c of s.marbles[p]) {
+      const q = pos(c), g = marbleEl(s.seats[p], q.x, q.y);
+      g.dataset.c = c; L.marbles.appendChild(g);
+    }
+  }
+  function renderFx() {
+    L.fx.innerHTML = ''; L.trail.innerHTML = '';
+    const s = G.state;
+    if (lastMove && lastMove.path) {
+      const col = COLORS[s.seats[lastMove.p]].hex;
+      const pts = lastMove.path.map((c) => { const q = pos(c); return q.x + ',' + q.y; }).join(' ');
+      el('polyline', { points: pts, class: 'trail', stroke: col }, L.trail);
+      const a = pos(lastMove.path[0]); el('circle', { cx: a.x, cy: a.y, r: 0.4, class: 'lastring', stroke: col }, L.trail);
+    }
+    if (hintMv) for (const c of [hintMv.from, hintMv.to]) { const q = pos(c); el('circle', { cx: q.x, cy: q.y, r: 0.5, class: 'hintring' }, L.fx); }
+    if (sel !== null) {
+      const col = COLORS[s.seats[s.turn]].hex, q = pos(sel);
+      el('circle', { cx: q.x, cy: q.y, r: 0.52, class: 'sel' }, L.fx);
+      for (const t of targets) {
+        const p = pos(t);
+        el('circle', { cx: p.x, cy: p.y, r: 0.2, fill: col, class: 'tgt' }, L.fx);
+        el('circle', { cx: p.x, cy: p.y, r: 0.38, stroke: col, class: 'tgtring' }, L.fx);
+      }
+    }
+    // pointer cursor only where useful
+    L.hits.querySelectorAll('.hit').forEach((h) => {
+      const c = +h.dataset.c;
+      h.classList.toggle('nopt', !(canAct() && (s.board[c] === s.turn || targets.includes(c))));
+    });
+  }
+  const isHuman = (p) => G.cfg.seats[p].type === 'human';
+  const humanCount = () => G.cfg.seats.slice(0, G.cfg.n).filter((s) => s.type === 'human').length;
+  const canAct = () => G && !busy && G.state.winner === -1 && isHuman(G.state.turn);
+  const pname = (p) => COLORS[G.state.seats[p]].name;
+
+  function updateView(force) {
+    if (!G) return;
+    const s = G.state;
+    let tip;
+    if (G.cfg.rotate && s.winner === -1 && isHuman(s.turn)) tip = s.seats[s.turn];
+    else if (viewTip >= 0 && !force) tip = viewTip;
+    else { const h = G.cfg.seats.findIndex((x, i) => i < G.cfg.n && x.type === 'human'); tip = s.seats[h >= 0 ? h : 0]; }
+    if (tip !== viewTip) {
+      const target = 180 - 60 * tip;
+      viewAngle += ((target - viewAngle + 540) % 360) - 180;
+      viewTip = tip;
+      L.rot.style.transform = `rotate(${viewAngle}deg)`;
+      svg.querySelectorAll('.marble .inner').forEach((m) => (m.style.transform = `rotate(${-viewAngle}deg)`));
+    }
+  }
+  function updateUI() {
+    const s = G.state, b = $('banner');
+    const col = COLORS[s.seats[s.turn]];
+    let txt;
+    if (s.winner >= 0) txt = `${pname(s.winner)} wins!`;
+    else if (s.winner === -2) txt = 'Nobody can move - draw';
+    else if (isHuman(s.turn)) txt = humanCount() === 1 ? `Your turn \u2014 ${col.name}` : `${col.name}'s turn`;
+    else txt = `${col.name} (Computer) is thinking\u2026`;
+    b.querySelector('.txt').textContent = txt;
+    b.querySelector('.dot').style.background = col.hex;
+    b.style.borderColor = col.hex;
+    b.style.boxShadow = `0 0 22px ${col.hex}55`;
+    b.classList.toggle('think', s.winner === -1 && !isHuman(s.turn));
+    const pl = $('players'); pl.innerHTML = '';
+    for (let p = 0; p < s.n; p++) {
+      const c = COLORS[s.seats[p]], d = document.createElement('div');
+      d.className = 'pl' + (p === s.turn && s.winner === -1 ? ' on' : '');
+      d.style.setProperty('--c', c.hex);
+      const kind = isHuman(p) ? '' : ` \u00b7 ${cap(G.cfg.seats[p].level)} CPU`;
+      d.innerHTML = `<span class="d" style="background:${c.hex}"></span><span>${c.name}${kind}</span><span class="cnt">${E.inGoalCount(s, p)}/10</span>`;
+      pl.appendChild(d);
+    }
+    const anyHuman = humanCount() > 0;
+    $('undoBtn').hidden = !anyHuman; $('hintBtn').hidden = !anyHuman;
+    $('undoBtn').disabled = busy || !G.hist.some((h) => h.human);
+    $('hintBtn').disabled = !canAct();
+    renderFx();
+  }
+
+  function startGame(c, moves) {
+    cancelAI();
+    G = { cfg: JSON.parse(JSON.stringify(c)), state: E.newGame(c.n), hist: [], mem: Array.from({ length: c.n }, () => []) };
+    for (const [f, t] of moves) { const rec = E.applyMove(G.state, f, t); rec.human = isHuman(rec.p); G.hist.push(rec); }
+    sel = null; targets = []; hintMv = null; busy = false; lastMove = null; viewTip = -1;
+    $('menu').hidden = true; $('game').hidden = false; $('win').hidden = true;
+    buildBoard(); paintHomes();
+    // first orientation without animation
+    L.rot.style.transition = 'none'; viewAngle = 0; updateView(true); void L.rot.getBoundingClientRect(); L.rot.style.transition = '';
+    renderMarbles(); updateUI(); save(); nextTurn();
+  }
+  function save() {
+    if (!G) return;
+    if (G.state.winner !== -1 || !G.hist.length) drop('cc.save');
+    else store('cc.save', { cfg: G.cfg, moves: G.hist.map((h) => [h.from, h.to]) });
+  }
+  function cancelAI() { clearTimeout(aiTimer); gen++; }
+  function nextTurn() {
+    updateView(); updateUI();
+    const s = G.state;
+    if (s.winner !== -1) return;
+    if (!isHuman(s.turn)) {
+      const my = ++gen;
+      const delay = humanCount() === 0 ? 350 : 520;
+      aiTimer = setTimeout(() => {
+        if (my !== gen) return;
+        const p = s.turn;
+        const mv = AI.chooseMove(s, G.cfg.seats[p].level, G.mem[p]);
+        if (!mv) { E.advanceTurn(s); nextTurn(); return; }
+        doMove(mv.from, mv.to);
+      }, delay);
+    }
+  }
+
+  function onCell(c) {
+    if (!canAct()) return;
+    const s = G.state;
+    hintMv = null;
+    if (sel !== null && targets.includes(c)) { const f = sel; sel = null; targets = []; doMove(f, c); return; }
+    if (s.board[c] === s.turn && c !== sel) {
+      sel = c; targets = E.targets(s.board, c, []); sfx.select();
+      if (!targets.length) toast('That marble is blocked in right now');
+    } else { sel = null; targets = []; }
+    renderFx();
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function animate(path, tip) {
+    return new Promise((resolve) => {
+      const src = L.marbles.querySelector(`[data-c="${path[0]}"]`);
+      if (src) src.style.opacity = 0;
+      const p0 = pos(path[0]), g = marbleEl(tip, p0.x, p0.y);
+      L.anim.appendChild(g);
+      const hop = path.length > 2 || Math.abs(pos(path[1]).x - p0.x) + Math.abs(pos(path[1]).y - p0.y) > 1.2;
+      const segDur = hop ? 300 : 230, total = segDur * (path.length - 1), t0 = performance.now();
+      let lastSeg = -1;
+      const fast = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (fast) { resolve(); L.anim.innerHTML = ''; return; }
+      (function frame(now) {
+        const t = Math.max(0, Math.min(1, (now - t0) / total)), f = t * (path.length - 1), i = Math.min(path.length - 2, Math.floor(f)), u = f - i;
+        if (i !== lastSeg) { lastSeg = i; if (hop) sfx.hop(i); }
+        const a = pos(path[i]), b = pos(path[i + 1]), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        const x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e;
+        const lift = hop ? Math.sin(u * Math.PI) : 0;
+        g.setAttribute('transform', `translate(${x},${y - lift * 0.35}) scale(${1 + lift * 0.28})`);
+        if (t < 1) requestAnimationFrame(frame);
+        else { L.anim.innerHTML = ''; sfx.land(); resolve(); }
+      })(t0);
+    });
+  }
+
+  async function doMove(from, to) {
+    if (busy) return;
+    const s = G.state, p = s.turn;
+    const path = E.pathTo(s.board, from, to);
+    if (!path) return;
+    busy = true; cancelAI(); hintMv = null; renderFx(); updateUI();
+    await animate(path, s.seats[p]);
+    const rec = E.applyMove(s, from, to);
+    rec.human = isHuman(p); rec.path = path;
+    G.hist.push(rec);
+    G.mem[p].push(AI.posKey(s, p)); if (G.mem[p].length > 12) G.mem[p].shift();
+    lastMove = { p, path };
+    busy = false;
+    renderMarbles(); save();
+    if (s.winner === -1 && s.turn !== (p + 1) % s.n) {
+      const skipped = []; for (let q = (p + 1) % s.n; q !== s.turn; q = (q + 1) % s.n) skipped.push(pname(q));
+      if (skipped.length) toast(`${skipped.join(', ')} can't move - skipped`);
+    }
+    if (s.winner !== -1) { updateView(); updateUI(); await sleep(500); showWin(); return; }
+    nextTurn();
+  }
+
+  // ---------------- undo / hint / new ----------------
+  function undo() {
+    if (!G || busy) return;
+    let i = G.hist.length - 1;
+    while (i >= 0 && !G.hist[i].human) i--;
+    if (i < 0) return;
+    cancelAI();
+    while (G.hist.length > i) E.undoMove(G.state, G.hist.pop());
+    const last = G.hist[G.hist.length - 1];
+    lastMove = last && last.path ? { p: last.p, path: last.path } : null;
+    sel = null; targets = []; hintMv = null; $('win').hidden = true;
+    G.mem = G.mem.map(() => []);
+    renderMarbles(); save(); nextTurn();
+  }
+  function hint() {
+    if (!canAct()) return;
+    const mv = AI.chooseMove(G.state, 'hard', []);
+    if (!mv) return;
+    hintMv = mv; sel = null; targets = []; renderFx(); sfx.select();
+  }
+  function ask(title, text, yes) {
+    return new Promise((res) => {
+      $('askTitle').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes || 'OK';
+      $('ask').hidden = false;
+      const done = (v) => { $('ask').hidden = true; res(v); };
+      $('askYes').onclick = () => done(true); $('askNo').onclick = () => done(false);
+    });
+  }
+  async function newGame() {
+    if (G.hist.length && G.state.winner === -1 && !(await ask('Start a new game?', 'The current game will be lost.', 'New game'))) return;
+    startGame(G.cfg, []);
+  }
+  async function toMenu() {
+    if (G.hist.length && G.state.winner === -1 && !(await ask('Back to menu?', 'Your game is saved - you can resume it from the menu.', 'Menu'))) return;
+    cancelAI(); save(); $('game').hidden = true; $('win').hidden = true; $('menu').hidden = false; renderMenu();
+  }
+  $('undoBtn').onclick = undo; $('hintBtn').onclick = hint; $('newBtn').onclick = newGame; $('menuBtn').onclick = toMenu;
+  $('soundBtn').onclick = () => { soundOn = !soundOn; store('cc.sound', soundOn); syncSoundBtn(); sfx.select(); };
+  window.addEventListener('keydown', (e) => {
+    if (!G || $('game').hidden) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    else if (e.key === 'Escape') { sel = null; targets = []; hintMv = null; renderFx(); }
+  });
+
+  // ---------------- win / toast ----------------
+  function showWin() {
+    const s = G.state, w = s.winner;
+    const solo = humanCount() === 1;
+    $('winTitle').textContent = solo ? (isHuman(w) ? 'You win! \u{1F389}' : `${pname(w)} (Computer) wins`) : `${pname(w)} wins! \u{1F389}`;
+    $('winText').textContent = `${pname(w)} filled the target triangle in ${Math.ceil(s.plies / s.n)} move${Math.ceil(s.plies / s.n) === 1 ? '' : 's'}.`;
+    const cf = $('confetti'); cf.innerHTML = '';
+    if (!solo || isHuman(w)) for (let i = 0; i < 70; i++) {
+      const d = document.createElement('i');
+      d.style.left = Math.random() * 100 + '%'; d.style.background = COLORS[i % 6].hex;
+      d.style.animationDuration = 2.5 + Math.random() * 2.5 + 's'; d.style.animationDelay = Math.random() * 1.2 + 's';
+      cf.appendChild(d);
+    }
+    $('win').hidden = false; sfx.win(); drop('cc.save');
+  }
+  $('winAgain').onclick = () => startGame(G.cfg, []);
+  $('winMenu').onclick = () => { $('win').hidden = true; $('game').hidden = true; $('menu').hidden = false; renderMenu(); };
+  $('winView').onclick = () => { $('win').hidden = true; };
+  let toastT = 0;
+  function toast(m) { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2200); }
+
+  // ---------------- boot ----------------
+  syncSoundBtn(); renderMenu();
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+  window.__cc = { get game() { return G; }, startGame, onCell, undo, get busy() { return busy; }, E, AI }; // handy for tests
+})();
