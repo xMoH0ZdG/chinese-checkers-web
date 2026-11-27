@@ -117,11 +117,37 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .marble .eye-white{fill:#fffef8;stroke:#1a12301a;stroke-width:.012}
 .marble .eye-pupil{fill:#1a1230}
 .marble .eye-shine{fill:#fff}
-.marble .look{transition:transform .1s linear}
-.marble.blink .eye{animation:blink .16s ease-in}
-.marble.flinch .eye{animation:squint .36s ease-out}
-@keyframes blink{0%,100%{transform:scale(1,1)}40%{transform:scale(1.08,.1)}}
-@keyframes squint{0%,100%{transform:scale(1,1)}30%{transform:scale(1.15,.18)}65%{transform:scale(1.06,.4)}}
+.marble .look{transition:transform .12s linear}
+.marble .lid{transform-box:fill-box;transform-origin:center;transition:transform .18s ease}
+.marble .blush{fill:#ff8aa0;opacity:0;transition:opacity .2s}
+.marble .mouth-line{fill:none;stroke:#1a1230;stroke-width:.032;stroke-linecap:round;stroke-linejoin:round}
+.marble .mouth-open{fill:#1a1230;opacity:0}
+.marble.happy .blush,.marble.pleased .blush,.marble.celebrate .blush{opacity:.48}
+.marble.determined .lid{transform:scale(1,.55)}
+.marble.glare .lid{transform:scale(1,.48)}
+.marble.worried .lid{transform:scale(1.08,1.12)}
+.marble.asleep .lid,.marble.sleep .lid{transform:scale(1,.08)}
+.marble.yawn .lid{transform:scale(1,.32)}
+.marble.oi .lid{transform:scale(1,.15)}
+.marble.sad .lid{transform:scale(1,.75)}
+.marble.happy .mouth-open,.marble.pleased .mouth-open{opacity:0}
+.marble.yawn .mouth-open,.marble.oi .mouth-open{opacity:1}
+.marble.yawn .mouth-line,.marble.oi .mouth-line{opacity:0}
+.marble.blink .lid{animation:blinkLid .16s ease-in}
+.marble.flinch .lid,.marble.oi .lid{animation:squintLid .36s ease-out}
+.marble.asleep .blob{animation:breathe 2.6s ease-in-out infinite}
+.marble.celebrate .blob{animation:happyBounce .7s ease-in-out 2}
+.marble.dance .blob{animation:dance .65s ease-in-out infinite}
+.marble.sad .blob{transform:scale(1.02,.88) translateY(.05px)}
+.marble.nudge .blob{animation:nudge .4s ease-out}
+.marble.oi .blob{animation:oiWobble .42s ease-out}
+@keyframes blinkLid{0%,100%{transform:scale(1,1)}40%{transform:scale(1.08,.1)}}
+@keyframes squintLid{0%,100%{transform:scale(1,1)}30%{transform:scale(1.15,.18)}65%{transform:scale(1.06,.4)}}
+@keyframes breathe{0%,100%{transform:scale(1,.96)}50%{transform:scale(1.05,1.03)}}
+@keyframes happyBounce{0%,100%{transform:translateY(0) scale(1)}30%{transform:translateY(-.2px) scale(.92,1.12)}60%{transform:translateY(0) scale(1.12,.9)}}
+@keyframes dance{0%,100%{transform:translateY(0) rotate(-10deg) scale(1.06,.92)}50%{transform:translateY(-.22px) rotate(10deg) scale(.92,1.1)}}
+@keyframes nudge{0%,100%{transform:translate(0)}30%{transform:translate(.08px,-.02px)}60%{transform:translate(-.04px,.02px)}}
+@keyframes oiWobble{0%,100%{transform:rotate(0) scale(1)}18%{transform:translateY(.06px) scale(1.12,.78) rotate(-8deg)}50%{transform:translateY(-.04px) scale(.9,1.1) rotate(10deg)}75%{transform:rotate(-5deg) scale(1.04,.96)}}
 @keyframes blobJiggle{
   0%,100%{transform:rotate(0) scale(1)}
   28%{transform:rotate(-7deg) scale(1.10,.88)}
@@ -145,6 +171,13 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
   30%{transform:rotate(5deg) scale(1.05,.95)}
   60%{transform:rotate(-5deg) scale(.96,1.04)}
 }
+.hole-glow,.hole-ripple,.hole-ring{pointer-events:none}
+.hole-glow{stroke-width:.08;animation:holeGlow .85s ease-out forwards}
+.hole-ripple{stroke-width:.05;animation:holeRipple .7s ease-out forwards}
+.hole-ring{fill:none;stroke-width:.07;transform-box:fill-box;transform-origin:center;animation:holeRing .85s ease-out forwards}
+@keyframes holeGlow{0%{fill-opacity:.42;stroke-opacity:.75}100%{fill-opacity:0;stroke-opacity:0}}
+@keyframes holeRipple{0%{fill-opacity:.18;stroke-opacity:.4}100%{fill-opacity:0;stroke-opacity:0}}
+@keyframes holeRing{0%{transform:scale(1);stroke-opacity:.55}100%{transform:scale(1.75);stroke-opacity:0}}
 .hit{fill:transparent;cursor:pointer}
 .hit.nopt{cursor:default}
 .sel{fill:none;stroke:#fff;stroke-width:.1;animation:selring 1.1s ease-in-out infinite}
@@ -173,6 +206,9 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .toast{position:absolute;left:50%;bottom:max(90px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#000c;color:#fff;padding:.6rem 1rem;border-radius:999px;font-size:.9rem;z-index:30;max-width:90%;text-align:center;pointer-events:none}
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
-  .marble .blob,.marble.jiggle .blob,.marble.land-jiggle .blob,.marble.flinch .blob,.marble.tremble .blob,.marble.blink .eye,.marble.flinch .eye{animation:none!important}
+  .marble .blob,.marble.jiggle .blob,.marble.land-jiggle .blob,.marble.flinch .blob,.marble.tremble .blob,
+  .marble.asleep .blob,.marble.celebrate .blob,.marble.dance .blob,.marble.nudge .blob,.marble.oi .blob,
+  .hole-glow,.hole-ripple,.hole-ring,
+  .marble.blink .lid,.marble.flinch .lid,.marble.oi .lid{animation:none!important}
 }
 

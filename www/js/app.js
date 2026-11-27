@@ -34,11 +34,32 @@
       o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
     } catch (e) { /* no audio */ }
   }
+  function tipPitch(tip) { return [1.0, 1.14, 0.9, 1.08, 0.84, 1.2][tip] || 1; }
+  function slide(f0, f1, dur, type, vol, when) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const t = audio.currentTime + (when || 0), o = audio.createOscillator(), g = audio.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(Math.max(40, f0), t);
+      o.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t + dur);
+      g.gain.setValueAtTime(vol || 0.04, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) { /* no audio */ }
+  }
   const sfx = {
     select: () => tone(520, 0.07, 'triangle', 0.06),
-    hop: (i) => tone(420 + i * 70, 0.09, 'triangle', 0.09),
-    land: () => tone(300, 0.12, 'sine', 0.1),
+    hop: (i, tip) => {
+      tone(420 + i * 70, 0.09, 'triangle', 0.07);
+      const p = tipPitch(tip == null ? 0 : tip);
+      tone(700 * p, 0.055, 'sine', 0.03);
+    },
+    land: () => tone(300, 0.12, 'sine', 0.08),
     win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.35, 'triangle', 0.1, i * 0.14)),
+    oi: (tip) => { const p = tipPitch(tip); tone(340 * p, 0.07, 'triangle', 0.035); slide(280 * p, 180 * p, 0.1, 'sine', 0.03, 0.05); },
+    yay: (tip) => { const p = tipPitch(tip); tone(740 * p, 0.07, 'sine', 0.035); tone(980 * p, 0.1, 'triangle', 0.03, 0.06); },
+    yawn: (tip) => { const p = tipPitch(tip); slide(260 * p, 120 * p, 0.32, 'sine', 0.028); },
   };
   function syncSoundBtn() { $('soundBtn').textContent = soundOn ? '\u{1F50A}' : '\u{1F507}'; }
 
@@ -120,7 +141,7 @@
     const body = el('g', { fill: 'url(#wood)', stroke: 'url(#wood)', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, L.rot);
     el('polygon', { points: tri([1, 3, 5]) }, body); el('polygon', { points: tri([0, 2, 4]) }, body);
     L.zones = el('g', {}, L.rot); L.holes = el('g', {}, L.rot); L.zoneLine = el('g', {}, L.rot);
-    L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
+    L.ripples = el('g', { class: 'ripples' }, L.rot); L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
     L.fx = el('g', {}, L.rot); L.marks = el('g', {}, L.rot); L.anim = el('g', {}, L.rot); L.hits = el('g', {}, L.rot);
     for (const k of E.CELLS) {
       const p = pos(k.id);
@@ -189,11 +210,179 @@
   }
   const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   function later(fn, ms) { return setTimeout(fn, ms); }
+  const MOOD_CLS = ['happy','pleased','worried','determined','glare','sad','asleep','yawn','oi','celebrate','dance','nudge'];
+  const MOUTH = {
+    rest: 'M -0.07,0.13 Q 0,0.155 0.07,0.13',
+    smile: 'M -0.11,0.11 Q 0,0.20 0.11,0.11',
+    happy: 'M -0.13,0.09 Q 0,0.22 0.13,0.09',
+    worried: 'M -0.10,0.17 Q 0,0.11 0.10,0.17',
+    sad: 'M -0.11,0.18 Q 0,0.10 0.11,0.18',
+    determined: 'M -0.08,0.145 L 0.08,0.145',
+  };
+  const tempMood = new Map(); // cell -> { mood, until }
+  let pointerBoard = null, lookRaf = 0;
+  let idleTimer = 0, bored = false, nudgeTimer = 0;
+  function busyFace(g) {
+    return !g || !g.isConnected || g.classList.contains('hopping') || g.style.opacity === '0';
+  }
+  function clearMoodClasses(g) { MOOD_CLS.forEach((c) => g.classList.remove(c)); }
+  function setMouth(g, kind) {
+    const line = g.querySelector('.mouth-line'), open = g.querySelector('.mouth-open');
+    if (!line) return;
+    const openish = kind === 'oh' || kind === 'yawn';
+    line.style.opacity = openish ? '0' : '1';
+    if (open) {
+      open.style.opacity = openish ? '1' : '0';
+      open.setAttribute('ry', kind === 'yawn' ? '0.09' : '0.05');
+      open.setAttribute('rx', kind === 'yawn' ? '0.07' : '0.045');
+    }
+    if (!openish) line.setAttribute('d', MOUTH[kind] || MOUTH.rest);
+  }
+  function setFace(g, mood) {
+    if (!g) return;
+    clearMoodClasses(g);
+    if (mood && mood !== 'rest') g.classList.add(mood);
+    const mouth = ({ happy:'happy', pleased:'smile', celebrate:'happy', worried:'worried', sad:'sad',
+      determined:'determined', glare:'determined', asleep:'rest', yawn:'yawn', oi:'oh', dance:'happy' })[mood] || 'rest';
+    setMouth(g, mouth);
+  }
+  function marbleByCell(c) { return L.marbles && L.marbles.querySelector(`[data-c="${c}"]`); }
+  function eachLive(fn) { if (L.marbles) L.marbles.querySelectorAll('.marble').forEach(fn); }
+  function setGlance(g, dx, dy, amt) {
+    const looks = g.querySelectorAll('.look');
+    const len = Math.hypot(dx, dy);
+    if (!len) { looks.forEach((n) => n.setAttribute('transform', 'translate(0,0)')); return; }
+    const ang = viewAngle * Math.PI / 180;
+    const sx = (dx * Math.cos(ang) - dy * Math.sin(ang)) / len;
+    const sy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / len;
+    const a = amt == null ? 0.024 : amt;
+    looks.forEach((n) => n.setAttribute('transform', `translate(${sx * a},${sy * a})`));
+  }
+  function glanceAt(g, x, y, amt) {
+    const c = +g.dataset.c, a = pos(c);
+    setGlance(g, x - a.x, y - a.y, amt);
+  }
+  function syncLooks() {
+    if (!G || !L.marbles || bored) return;
+    const selCell = sel;
+    eachLive((g) => {
+      if (busyFace(g) || g.classList.contains('asleep') || g.dataset.holdGlance === '1') return;
+      const c = +g.dataset.c;
+      if (selCell != null && c !== selCell && E.DIST[c][selCell] <= 2) {
+        const b = pos(selCell);
+        glanceAt(g, b.x, b.y, 0.03);
+      } else if (pointerBoard) {
+        const a = pos(c), d = Math.hypot(pointerBoard.x - a.x, pointerBoard.y - a.y);
+        if (d > 0.2 && d <= 3.1) glanceAt(g, pointerBoard.x, pointerBoard.y, 0.016);
+        else setGlance(g, 0, 0);
+      } else setGlance(g, 0, 0);
+    });
+  }
+  function applyMoods() {
+    if (!G || !L.marbles) return;
+    const s = G.state, now = Date.now();
+    const won = s.winner >= 0;
+    eachLive((g) => {
+      if (busyFace(g) || g.dataset.holdGlance === '1') return;
+      const c = +g.dataset.c, p = +g.dataset.p;
+      const tmp = tempMood.get(c);
+      if (tmp && tmp.until < now) tempMood.delete(c);
+      if (won) {
+        setFace(g, p === s.winner ? 'dance' : 'sad');
+        const blob = g.querySelector('.blob');
+        if (blob && p === s.winner && !reduceMotion()) blob.style.animationDelay = ((c % 7) * 0.07) + 's';
+        return;
+      }
+      if (bored) return;
+      const live = tempMood.get(c);
+      if (live) { setFace(g, live.mood); return; }
+      if (p === s.turn && s.winner === -1) setFace(g, 'determined');
+      else setFace(g, 'rest');
+    });
+    syncLooks();
+  }
+  function setTempMood(cell, mood, ms) {
+    tempMood.set(cell, { mood, until: Date.now() + ms });
+    later(() => { const t = tempMood.get(cell); if (t && t.until <= Date.now()) { tempMood.delete(cell); applyMoods(); } }, ms + 30);
+  }
+  function pokeIdle() {
+    if (bored) wakeUp();
+    clearTimeout(idleTimer);
+    if (!G || $('game').hidden || G.state.winner !== -1) return;
+    idleTimer = later(goBored, 20000 + Math.random() * 10000);
+  }
+  function goBored() {
+    if (!G || busy || $('game').hidden || G.state.winner !== -1 || reduceMotion()) return;
+    bored = true;
+    const list = [];
+    eachLive((g) => list.push(g));
+    list.forEach((g, i) => {
+      later(() => {
+        if (!bored || !g.isConnected) return;
+        setFace(g, 'yawn');
+        sfx.yawn(+g.dataset.tip || 0);
+        later(() => {
+          if (!bored || !g.isConnected) return;
+          setFace(g, 'asleep');
+        }, 700);
+      }, i * (70 + Math.random() * 110));
+    });
+    clearTimeout(nudgeTimer);
+    const nudgeLoop = () => {
+      if (!bored) return;
+      const sleepers = [];
+      eachLive((g) => { if (g.classList.contains('asleep')) sleepers.push(g); });
+      if (sleepers.length) {
+        const g = sleepers[(Math.random() * sleepers.length) | 0];
+        const c = +g.dataset.c;
+        const nbs = [];
+        for (let d = 0; d < 6; d++) { const n = E.NEIGH[c * 6 + d]; if (n >= 0 && G.state.board[n] >= 0) nbs.push(n); }
+        g.classList.add('nudge');
+        later(() => g.classList.remove('nudge'), 420);
+        if (nbs.length) {
+          const nb = marbleByCell(nbs[(Math.random() * nbs.length) | 0]);
+          if (nb) { nb.classList.add('nudge', 'tremble'); later(() => nb.classList.remove('nudge', 'tremble'), 420); }
+        }
+      }
+      nudgeTimer = later(nudgeLoop, 3500 + Math.random() * 2500);
+    };
+    nudgeTimer = later(nudgeLoop, 4000);
+  }
+  function wakeUp() {
+    if (!bored) return;
+    bored = false;
+    clearTimeout(nudgeTimer);
+    eachLive((g) => {
+      g.classList.remove('asleep', 'yawn', 'nudge');
+      if (!reduceMotion()) { g.classList.add('blink'); later(() => g.classList.remove('blink'), 180); }
+    });
+    applyMoods();
+  }
+  function eventToBoard(ev) {
+    const src = ev.touches ? ev.touches[0] : ev;
+    if (!src) return null;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = src.clientX; pt.y = src.clientY;
+    const p = pt.matrixTransform(ctm.inverse());
+    const a = -viewAngle * Math.PI / 180;
+    return { x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) };
+  }
+  function onPointerMove(ev) {
+    if (!G || $('game').hidden || bored) return;
+    pointerBoard = eventToBoard(ev);
+    if (!lookRaf) lookRaf = requestAnimationFrame(() => { lookRaf = 0; syncLooks(); });
+  }
+  function onPointerLeave() {
+    pointerBoard = null;
+    syncLooks();
+  }
   function scheduleJiggle(g) {
     if (reduceMotion()) return;
     later(() => {
       if (!g.isConnected) return;
-      if (g.classList.contains('hopping') || g.classList.contains('flinch') || g.classList.contains('tremble')) {
+      if (busyFace(g) || g.classList.contains('flinch') || g.classList.contains('tremble') || g.classList.contains('asleep') || g.classList.contains('dance') || bored) {
         scheduleJiggle(g); return;
       }
       g.classList.add('jiggle');
@@ -204,21 +393,12 @@
     if (reduceMotion()) return;
     later(() => {
       if (!g.isConnected) return;
-      if (!g.classList.contains('hopping')) {
+      if (!busyFace(g) && !g.classList.contains('asleep') && !bored) {
         g.classList.add('blink');
         later(() => g.classList.remove('blink'), 180);
       }
       scheduleBlink(g);
     }, 2800 + Math.random() * 6000);
-  }
-  function setGlance(g, dx, dy) {
-    const looks = g.querySelectorAll('.look');
-    const len = Math.hypot(dx, dy);
-    if (!len) { looks.forEach((n) => n.setAttribute('transform', 'translate(0,0)')); return; }
-    const ang = viewAngle * Math.PI / 180;
-    const sx = (dx * Math.cos(ang) - dy * Math.sin(ang)) / len;
-    const sy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / len;
-    looks.forEach((n) => n.setAttribute('transform', `translate(${sx * 0.024},${sy * 0.024})`));
   }
   function marbleEl(tip, x, y, live) {
     const g = el('g', { class: 'marble', transform: `translate(${x},${y})`, filter: 'url(#shadow)' });
@@ -227,16 +407,21 @@
     const blob = el('g', { class: 'blob' }, inner);
     el('circle', { r: 0.42, class: 'blob-shape', fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.035 }, blob);
     el('ellipse', { cx: 0.05, cy: 0.18, rx: 0.22, ry: 0.12, class: 'blob-shade' }, blob);
+    el('ellipse', { class: 'blush', cx: -0.2, cy: 0.1, rx: 0.08, ry: 0.05 }, blob);
+    el('ellipse', { class: 'blush', cx: 0.2, cy: 0.1, rx: 0.08, ry: 0.05 }, blob);
     el('ellipse', { cx: -0.14, cy: -0.16, rx: 0.13, ry: 0.08, class: 'hl', transform: 'rotate(-32 -0.14 -0.16)' }, blob);
     el('ellipse', { cx: -0.04, cy: -0.23, rx: 0.05, ry: 0.03, class: 'hl2' }, blob);
     const addEye = (cx, cy) => {
       const eg = el('g', { class: 'eye', transform: `translate(${cx},${cy})` }, blob);
-      el('ellipse', { rx: 0.09, ry: 0.11, class: 'eye-white' }, eg);
-      const look = el('g', { class: 'look' }, eg);
+      const lid = el('g', { class: 'lid' }, eg);
+      el('ellipse', { rx: 0.09, ry: 0.11, class: 'eye-white' }, lid);
+      const look = el('g', { class: 'look' }, lid);
       el('ellipse', { cy: 0.018, rx: 0.04, ry: 0.048, class: 'eye-pupil' }, look);
       el('ellipse', { cx: -0.014, cy: -0.018, rx: 0.016, ry: 0.014, class: 'eye-shine' }, look);
     };
     addEye(-0.13, -0.05); addEye(0.13, -0.05);
+    el('path', { class: 'mouth-line', d: MOUTH.rest }, blob);
+    el('ellipse', { class: 'mouth-open', cx: 0, cy: 0.155, rx: 0.045, ry: 0.05 }, blob);
     if (live !== false) { scheduleJiggle(g); scheduleBlink(g); }
     return g;
   }
@@ -245,9 +430,11 @@
     const s = G.state;
     for (let p = 0; p < s.n; p++) s.marbles[p].forEach((c) => {
       const q = pos(c), g = marbleEl(s.seats[p], q.x, q.y, true);
-      g.dataset.c = c; if (c === sel) g.classList.add('picked');
+      g.dataset.c = c; g.dataset.p = p; g.dataset.tip = s.seats[p];
+      if (c === sel) g.classList.add('picked');
       L.marbles.appendChild(g);
     });
+    applyMoods();
   }
   function renderFx() {
     L.fx.innerHTML = ''; L.trail.innerHTML = '';
@@ -260,6 +447,7 @@
     }
     if (hintMv) for (const c of [hintMv.from, hintMv.to]) { const q = pos(c); el('circle', { cx: q.x, cy: q.y, r: 0.5, class: 'hintring' }, L.fx); }
     L.marbles.querySelectorAll('.marble').forEach((g) => g.classList.toggle('picked', +g.dataset.c === sel));
+    syncLooks();
     if (sel !== null) {
       const col = COLORS[s.seats[s.turn]].hex, q = pos(sel);
       el('circle', { cx: q.x, cy: q.y, r: 0.56, class: 'sel' }, L.fx);
@@ -324,6 +512,7 @@
     $('undoBtn').disabled = busy || !G.hist.some((h) => h.human);
     $('hintBtn').disabled = !canAct();
     renderFx();
+    applyMoods();
   }
 
   function startGame(c, moves) {
@@ -331,6 +520,7 @@
     G = { cfg: JSON.parse(JSON.stringify(c)), state: E.newGame(c.n), hist: [], mem: Array.from({ length: c.n }, () => []) };
     for (const [f, t] of moves) { const rec = E.applyMove(G.state, f, t); rec.human = isHuman(rec.p); G.hist.push(rec); }
     sel = null; targets = []; hintMv = null; busy = false; lastMove = null; viewTip = -1;
+    tempMood.clear(); bored = false; pointerBoard = null; clearTimeout(idleTimer); clearTimeout(nudgeTimer);
     $('menu').hidden = true; $('game').hidden = false; $('win').hidden = true;
     buildBoard(); paintZones();
     // first orientation without animation
@@ -347,6 +537,7 @@
     updateView(); updateUI();
     const s = G.state;
     if (s.winner !== -1) return;
+    if (isHuman(s.turn)) pokeIdle();
     if (!isHuman(s.turn)) {
       const my = ++gen;
       const delay = humanCount() === 0 ? 350 : 520;
@@ -361,6 +552,7 @@
   }
 
   function onCell(c) {
+    pokeIdle();
     if (!canAct()) return;
     const s = G.state;
     hintMv = null;
@@ -385,17 +577,59 @@
     return id === undefined ? null : id;
   }
   function shudder(cell, kind) {
-    const m = L.marbles.querySelector(`[data-c="${cell}"]`);
-    if (!m || m.style.opacity === '0' || m.classList.contains('hopping')) return;
-    m.classList.remove('flinch', 'tremble');
+    const m = marbleByCell(cell);
+    if (!m || busyFace(m)) return;
+    m.classList.remove('flinch', 'tremble', 'oi');
     void m.getBoundingClientRect();
     m.classList.add(kind);
-    setTimeout(() => m.classList.remove('flinch', 'tremble'), 420);
+    setTimeout(() => m.classList.remove('flinch', 'tremble', 'oi'), 420);
+  }
+  function hopOi(cell, hopperEnd) {
+    const m = marbleByCell(cell);
+    if (!m || busyFace(m) || reduceMotion()) { shudder(cell, 'flinch'); return; }
+    m.classList.remove('flinch', 'tremble');
+    void m.getBoundingClientRect();
+    setFace(m, 'oi');
+    sfx.oi(+m.dataset.tip || 0);
+    later(() => {
+      if (!m.isConnected) return;
+      m.classList.remove('oi');
+      if (Math.random() < 0.55 && hopperEnd != null) {
+        m.dataset.holdGlance = '1';
+        setFace(m, 'glare');
+        const a = pos(+m.dataset.c), b = pos(hopperEnd);
+        setGlance(m, b.x - a.x, b.y - a.y, 0.032);
+        later(() => {
+          if (!m.isConnected) return;
+          delete m.dataset.holdGlance;
+          applyMoods();
+        }, 1100);
+      } else applyMoods();
+    }, 420);
   }
   function trembleAdj(land, jumper) {
     for (let d = 0; d < 6; d++) {
       const n = E.NEIGH[land * 6 + d];
       if (n >= 0 && n !== jumper && G && G.state.board[n] >= 0) shudder(n, 'tremble');
+    }
+  }
+  function pulseHole(cell, tip, kind) {
+    if (reduceMotion() || !L.ripples) return;
+    const p = pos(cell), col = COLORS[tip].hex;
+    const g = el('g', { class: 'ripple', transform: `translate(${p.x},${p.y})` }, L.ripples);
+    if (kind === 'neigh') {
+      el('circle', { r: 0.34, class: 'hole-ripple', fill: col, stroke: col }, g);
+    } else {
+      el('circle', { r: 0.36, class: 'hole-glow', fill: col, stroke: col }, g);
+      el('circle', { r: 0.36, class: 'hole-ring', stroke: col }, g);
+    }
+    later(() => { if (g.parentNode) g.parentNode.removeChild(g); }, 950);
+  }
+  function flashLanding(cell, tip) {
+    pulseHole(cell, tip, 'land');
+    for (let d = 0; d < 6; d++) {
+      const n = E.NEIGH[cell * 6 + d];
+      if (n >= 0) later(() => pulseHole(n, tip, 'neigh'), 70);
     }
   }
   function animate(path, tip) {
@@ -412,9 +646,9 @@
       for (let i = 0; i < path.length - 1; i++) {
         if (hop) {
           const over = midCell(path[i], path[i + 1]);
-          if (over != null) setTimeout(() => shudder(over, 'flinch'), i * segDur + segDur * 0.35);
+          if (over != null) setTimeout(() => hopOi(over, path[path.length - 1]), i * segDur + segDur * 0.35);
         }
-        setTimeout(() => trembleAdj(path[i + 1], path[0]), i * segDur + segDur * 0.92);
+        setTimeout(() => { trembleAdj(path[i + 1], path[0]); flashLanding(path[i + 1], tip); }, i * segDur + segDur * 0.92);
       }
       // Take-off stretch, mid-air hold, landing squash (then a short jiggle after the last segment).
       const squash = (u, isHop) => {
@@ -431,7 +665,7 @@
       };
       (function frame(now) {
         const t = Math.max(0, Math.min(1, (now - t0) / total)), f = t * (path.length - 1), i = Math.min(path.length - 2, Math.floor(f)), u = f - i;
-        if (i !== lastSeg) { lastSeg = i; if (hop) sfx.hop(i); }
+        if (i !== lastSeg) { lastSeg = i; if (hop) sfx.hop(i, tip); }
         const a = pos(path[i]), b = pos(path[i + 1]), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
         const x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e;
         const lift = hop ? Math.sin(u * Math.PI) : 0;
@@ -446,6 +680,7 @@
           g.setAttribute('transform', `translate(${end.x},${end.y})`);
           g.classList.remove('hopping');
           g.classList.add('land-jiggle');
+          if (path.length >= 3) setFace(g, 'pleased');
           later(() => { L.anim.innerHTML = ''; resolve(); }, 360);
         }
       })(t0);
@@ -465,7 +700,14 @@
     G.mem[p].push(AI.posKey(s, p)); if (G.mem[p].length > 12) G.mem[p].shift();
     lastMove = { p, path };
     busy = false;
-    renderMarbles(); save();
+    const inGoal = !!E.IN_TIP[E.goalTip(s, p)][to];
+    if (path.length >= 3) setTempMood(to, 'pleased', 2600);
+    if (inGoal) { setTempMood(to, 'celebrate', 1800); sfx.yay(s.seats[p]); }
+    for (let d = 0; d < 6; d++) {
+      const n = E.NEIGH[to * 6 + d];
+      if (n >= 0 && s.board[n] >= 0 && s.board[n] !== p) setTempMood(n, 'worried', 2000);
+    }
+    renderMarbles(); save(); pokeIdle();
     if (s.winner === -1 && s.turn !== (p + 1) % s.n) {
       const skipped = []; for (let q = (p + 1) % s.n; q !== s.turn; q = (q + 1) % s.n) skipped.push(pname(q));
       if (skipped.length) toast(`${skipped.join(', ')} can't move - skipped`);
@@ -486,7 +728,7 @@
     lastMove = last && last.path ? { p: last.p, path: last.path } : null;
     sel = null; targets = []; hintMv = null; $('win').hidden = true;
     G.mem = G.mem.map(() => []);
-    renderMarbles(); save(); nextTurn();
+    renderMarbles(); save(); pokeIdle(); nextTurn();
   }
   function hint() {
     if (!canAct()) return;
@@ -513,8 +755,12 @@
   $('undoBtn').onclick = undo; $('hintBtn').onclick = hint; $('newBtn').onclick = newGame; $('menuBtn').onclick = toMenu;
   $('legendInfo').onclick = () => toast('Land only in your start, your target, or the centre. You may hop through a dimmed or another player\'s zone, but you cannot stop there.');
   $('soundBtn').onclick = () => { soundOn = !soundOn; store('cc.sound', soundOn); syncSoundBtn(); sfx.select(); };
+  svg.addEventListener('pointermove', onPointerMove);
+  svg.addEventListener('pointerleave', onPointerLeave);
+  svg.addEventListener('pointerdown', () => pokeIdle());
   window.addEventListener('keydown', (e) => {
     if (!G || $('game').hidden) return;
+    pokeIdle();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     else if (e.key === 'Escape') { sel = null; targets = []; hintMv = null; renderFx(); }
   });
@@ -533,6 +779,9 @@
       cf.appendChild(d);
     }
     $('win').hidden = false; sfx.win(); drop('cc.save');
+    bored = false; clearTimeout(idleTimer); clearTimeout(nudgeTimer);
+    applyMoods();
+    sfx.yay(s.seats[w]);
   }
   $('winAgain').onclick = () => startGame(G.cfg, []);
   $('winMenu').onclick = () => { $('win').hidden = true; $('game').hidden = true; $('menu').hidden = false; renderMenu(); };
@@ -572,5 +821,6 @@
     if (document.readyState === 'complete') start();
     else window.addEventListener('load', start);
   })();
-  window.__cc = { get game() { return G; }, startGame, onCell, undo, get busy() { return busy; }, save, E, AI }; // handy for tests
+  window.__cc = { get game() { return G; }, startGame, onCell, undo, get busy() { return busy; }, save, E, AI,
+    pokeIdle, forceBored: goBored, wake: wakeUp, applyMoods, get bored() { return bored; }, setTempMood, syncLooks, flashLanding, renderMarbles }; // handy for tests
 })();
