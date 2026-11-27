@@ -134,6 +134,10 @@
     });
     const bg = el('linearGradient', { id: 'wood', x1: '0', y1: '0', x2: '1', y2: '1' }, defs);
     el('stop', { offset: '0', 'stop-color': '#3d3377' }, bg); el('stop', { offset: '1', 'stop-color': '#2a2257' }, bg);
+    const holeCup = el('radialGradient', { id: 'holeCup', cx: '.5', cy: '.32', r: '.78', fx: '.5', fy: '.28' }, defs);
+    el('stop', { offset: '0', 'stop-color': '#16102c' }, holeCup);
+    el('stop', { offset: '.45', 'stop-color': '#221a44' }, holeCup);
+    el('stop', { offset: '1', 'stop-color': '#3d3470' }, holeCup);
 
     L.rot = el('g', { id: 'rot' }, svg);
     // star body: two big triangles with rounded joins
@@ -147,10 +151,14 @@
     L.zones = el('g', { class: 'zones', mask: 'url(#boardMask)' }, L.rot); L.holes = el('g', {}, L.rot); L.zoneLine = el('g', {}, L.rot);
     L.ripples = el('g', { class: 'ripples' }, L.rot); L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
     L.fx = el('g', {}, L.rot); L.marks = el('g', {}, L.rot); L.anim = el('g', {}, L.rot); L.hits = el('g', {}, L.rot);
-    L.zoneFills = L.zoneLines = L.zoneMarks = null;
+    L.zoneFills = L.zoneLines = L.zoneMarks = L.zoneBreathes = null;
+    L.fxPool = L.trailLine = L.trailStart = L.fxSel = L.fxHints = L.fxTgts = L.fxRings = null;
     for (const k of E.CELLS) {
       const p = pos(k.id);
-      el('circle', { cx: p.x, cy: p.y, r: 0.36, class: 'hole', id: 'h' + k.id }, L.holes);
+      const hg = el('g', { class: 'hole-g', id: 'h' + k.id, transform: `translate(${p.x},${p.y})` }, L.holes);
+      el('circle', { r: 0.36, class: 'hole' }, hg);
+      el('circle', { r: 0.36, class: 'hole-tint' }, hg);
+      el('path', { class: 'hole-rim', d: 'M -0.23,0.18 A 0.32,0.24 0 0 0 0.23,0.18' }, hg);
       const h = el('circle', { cx: p.x, cy: p.y, r: 0.5, class: 'hit', 'data-c': k.id }, L.hits);
       h.addEventListener('click', () => onCell(k.id));
     }
@@ -174,7 +182,7 @@
   }
   function setAttr(node, k, v) { const s = String(v); if (node.getAttribute(k) !== s) node.setAttribute(k, s); }
   function setCss(node, k, v) { if (node.style[k] !== v) node.style[k] = v; }
-  function addTargetMark(t, col, role, existing) {
+  function addTargetMark(t, col, existing) {
     const ap = pos(E.TIP_CELL[t]), len = Math.hypot(ap.x, ap.y) || 1;
     const xf = `translate(${ap.x + (ap.x / len) * 0.88},${ap.y + (ap.y / len) * 0.88})`;
     let g = existing;
@@ -186,8 +194,7 @@
       el('circle', { class: 'tmark-dot', r: 0.06 }, inner);
       el('path', { class: 'tmark-flag', d: 'M0,-0.16 L0,-0.42 L0.28,-0.29 Z', 'stroke-width': 0.03, 'stroke-linejoin': 'round' }, inner);
     } else setAttr(g, 'transform', xf);
-    setAttr(g, 'class', 'tmark' + (role === 'foreign' ? ' foreign' : ''));
-    setCss(g, 'opacity', role === 'foreign' ? '0.4' : '0.7');
+    setCss(g, 'opacity', '0.7');
     const inner = g.querySelector('.tmark-up');
     const up = `rotate(${-viewAngle}deg)`;
     if (inner && inner.style.transform !== up) inner.style.transform = up;
@@ -201,46 +208,50 @@
     if (!L.zones) return;
     const s = G.state;
     if (!L.zoneFills) {
-      L.zoneFills = []; L.zoneLines = []; L.zoneMarks = [];
+      L.zoneFills = []; L.zoneLines = []; L.zoneMarks = []; L.zoneBreathes = [];
       for (let t = 0; t < 6; t++) {
         L.zoneFills[t] = el('polygon', { points: tipFillPoints(t), class: 'zone-fill' }, L.zones);
+        const wrap = el('g', { class: 'zone-breathe-wrap' }, L.zones);
+        L.zoneBreathes[t] = el('polygon', { points: tipFillPoints(t), class: 'zone-breathe-fill' }, wrap);
         L.zoneLines[t] = el('polygon', { points: tipPoints(t, 0.12), class: 'zone-line' }, L.zoneLine);
-        L.zoneMarks[t] = addTargetMark(t, '#000', 'foreign');
+        L.zoneMarks[t] = addTargetMark(t, '#000');
       }
     }
     const startOf = Array(6).fill(-1), goalOf = Array(6).fill(-1);
     s.seats.forEach((tip, p) => { startOf[tip] = p; goalOf[(tip + 3) % 6] = p; });
-    const myStart = s.seats[s.turn], myGoal = (myStart + 3) % 6;
+    const myGoal = (s.seats[s.turn] + 3) % 6;
     for (let t = 0; t < 6; t++) {
       const startP = startOf[t], goalP = goalOf[t];
       const isOff = startP < 0 && goalP < 0;
-      const isMine = t === myStart || t === myGoal;
-      const role = isOff ? 'off' : (isMine ? 'mine' : 'foreign');
+      const kind = isOff ? 'off' : (goalP >= 0 ? 'goal' : 'start');
       const fillOwner = startP >= 0 ? startP : goalP;
       const raw = isOff ? '#0c0a18' : COLORS[s.seats[fillOwner]].hex;
       const fillCol = isOff ? raw : shade(raw, -0.25);
-      const fillOp = String(isOff ? 0.42 : (role === 'foreign' ? 0.12 : (startP >= 0 ? 0.20 : 0.26)));
+      const fillOp = String(isOff ? 0.42 : (kind === 'start' ? 0.20 : 0.26));
       const poly = L.zoneFills[t];
-      const cls = 'zone-fill ' + role + (!isOff && t === myGoal && !reduceMotion() ? ' zone-breathe' : '');
-      setAttr(poly, 'class', cls);
+      setAttr(poly, 'class', 'zone-fill ' + kind);
       setCss(poly, 'fill', fillCol);
       setCss(poly, 'fillOpacity', fillOp);
+      const breathe = L.zoneBreathes[t];
+      setCss(breathe, 'fill', fillCol);
+      const on = !isOff && t === myGoal && !reduceMotion();
+      breathe.parentNode.classList.toggle('on', on);
       const line = L.zoneLines[t], mark = L.zoneMarks[t];
       if (goalP >= 0) {
         const col = COLORS[s.seats[goalP]].hex;
         setAttr(line, 'points', tipPoints(t, 0.12));
-        setAttr(line, 'class', 'zone-target ' + role);
+        setAttr(line, 'class', 'zone-target');
         setCss(line, 'stroke', col);
-        setCss(line, 'opacity', role === 'foreign' ? '0.3' : '');
+        setCss(line, 'opacity', '');
         setCss(line, 'display', '');
         setCss(mark, 'display', '');
-        addTargetMark(t, col, role, mark);
+        addTargetMark(t, col, mark);
       } else if (startP >= 0) {
         const col = COLORS[s.seats[startP]].hex;
         setAttr(line, 'points', tipPoints(t, 0.1));
-        setAttr(line, 'class', 'zone-start ' + role);
+        setAttr(line, 'class', 'zone-start');
         setCss(line, 'stroke', col);
-        setCss(line, 'opacity', role === 'foreign' ? '0.2' : '');
+        setCss(line, 'opacity', '');
         setCss(line, 'display', '');
         setCss(mark, 'display', 'none');
       } else {
@@ -249,16 +260,18 @@
       }
       E.HOME[t].forEach((c) => {
         const h = $('h' + c);
+        if (!h) return;
+        const cup = h.querySelector('.hole'), tint = h.querySelector('.hole-tint');
         if (isOff) {
-          setAttr(h, 'class', 'hole off');
-          if (h.hasAttribute('style')) h.removeAttribute('style');
+          setAttr(h, 'class', 'hole-g off');
+          if (tint) setCss(tint, 'fill', 'none');
+          if (cup) cup.removeAttribute('style');
           return;
         }
         const col = COLORS[s.seats[goalP >= 0 ? goalP : startP]].hex;
-        setAttr(h, 'class', 'hole home ' + role + (goalP >= 0 ? ' goal' : ' start'));
-        setCss(h, 'stroke', col + (goalP >= 0 ? '66' : '44'));
-        setCss(h, 'fill', col + (goalP >= 0 ? '18' : '0d'));
-        setCss(h, 'opacity', role === 'foreign' ? '0.45' : '');
+        setAttr(h, 'class', 'hole-g home ' + (goalP >= 0 ? 'goal' : 'start'));
+        if (cup) setCss(cup, 'stroke', col + (goalP >= 0 ? '66' : '44'));
+        if (tint) setCss(tint, 'fill', col + (goalP >= 0 ? '22' : '12'));
       });
     }
   }
@@ -317,9 +330,12 @@
     if (g.dataset.glance === key) return;
     g.dataset.glance = key;
     const looks = g.querySelectorAll('.look');
+    const stretches = g.querySelectorAll('.eye-stretch');
     const face = g.querySelector('.face');
+    const restS = 'rotate(0) scale(1,1)';
     if (!len || !a) {
       looks.forEach((n) => { if (n.getAttribute('transform') !== 'translate(0,0)') n.setAttribute('transform', 'translate(0,0)'); });
+      stretches.forEach((n) => { if (n.getAttribute('transform') !== restS) n.setAttribute('transform', restS); });
       if (face && face.getAttribute('transform') !== 'translate(0,0)') face.setAttribute('transform', 'translate(0,0)');
       return;
     }
@@ -328,7 +344,9 @@
     const sy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / len;
     const tLook = `translate(${sx * a},${sy * a})`;
     const tFace = `translate(${sx * a * 0.4},${sy * a * 0.4})`;
+    const tStretch = `rotate(${Math.atan2(sy, sx) * 180 / Math.PI}) scale(1.3,0.85)`;
     looks.forEach((n) => { if (n.getAttribute('transform') !== tLook) n.setAttribute('transform', tLook); });
+    stretches.forEach((n) => { if (n.getAttribute('transform') !== tStretch) n.setAttribute('transform', tStretch); });
     if (face && face.getAttribute('transform') !== tFace) face.setAttribute('transform', tFace);
   }
   function glanceAt(g, x, y, amt) {
@@ -572,9 +590,7 @@
     el('ellipse', { class: 'blob-shadow', cx: 0.05, cy: 0.16, rx: 0.40, ry: 0.33 }, inner);
     const blob = el('g', { class: 'blob' }, inner);
     el('circle', { r: 0.42, class: 'blob-shape', fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.035 }, blob);
-    el('ellipse', { cx: 0.05, cy: 0.18, rx: 0.22, ry: 0.12, class: 'blob-shade' }, blob);
-    el('ellipse', { cx: -0.14, cy: -0.16, rx: 0.13, ry: 0.08, class: 'hl', transform: 'rotate(-32 -0.14 -0.16)' }, blob);
-    el('ellipse', { cx: -0.04, cy: -0.23, rx: 0.05, ry: 0.03, class: 'hl2' }, blob);
+    el('ellipse', { cx: -0.14, cy: -0.17, rx: 0.11, ry: 0.07, class: 'hl', transform: 'rotate(-32 -0.14 -0.17)' }, blob);
     const face = el('g', { class: 'face' }, blob);
     el('ellipse', { class: 'blush', cx: -0.23, cy: 0.15, rx: 0.115, ry: 0.075 }, face);
     el('ellipse', { class: 'blush', cx: 0.23, cy: 0.15, rx: 0.115, ry: 0.075 }, face);
@@ -589,7 +605,8 @@
     const addEye = (cx, cy, side, sc) => {
       const eg = el('g', { class: 'eye ' + side, transform: `translate(${cx},${cy}) scale(${sc})` }, face);
       const look = el('g', { class: 'look' }, eg);
-      el('ellipse', { class: 'eye-dot', rx: 0.074, ry: 0.074 }, look);
+      const stretch = el('g', { class: 'eye-stretch', transform: 'rotate(0) scale(1,1)' }, look);
+      el('ellipse', { class: 'eye-dot', rx: 0.074, ry: 0.074 }, stretch);
       el('path', { class: 'eye-arc', d: 'M -0.09,0.03 Q 0,-0.07 0.09,0.03' }, look);
       el('path', { class: 'eye-line', d: 'M -0.095,0 L 0.095,0' }, look);
     };
@@ -614,7 +631,10 @@
         L.marbles.appendChild(g);
       } else {
         if (g.getAttribute('transform') !== xf) g.setAttribute('transform', xf);
-        if (g.style.opacity) g.style.opacity = '';
+        if (g.style.opacity && g.style.opacity !== '1') {
+          g.style.transition = 'none';
+          g.style.opacity = '1';
+        }
       }
       g.dataset.c = String(c); g.dataset.p = String(p); g.dataset.tip = String(s.seats[p]);
       tagStoryMarble(g, c, p);
@@ -622,28 +642,60 @@
     });
     L.marbles.querySelectorAll('.marble').forEach((g) => { if (!seen.has(g.dataset.id)) g.remove(); });
   }
+  function ensureFx() {
+    if (L.trailLine) return;
+    L.trailLine = el('polyline', { class: 'trail', points: '0,0' }, L.trail);
+    L.trailStart = el('circle', { class: 'lastring', r: 0.4, cx: 0, cy: 0 }, L.trail);
+    L.fxSel = el('circle', { class: 'sel', r: 0.56, cx: 0, cy: 0 }, L.fx);
+    L.fxHints = []; L.fxTgts = []; L.fxRings = [];
+    setCss(L.trailLine, 'display', 'none');
+    setCss(L.trailStart, 'display', 'none');
+    setCss(L.fxSel, 'display', 'none');
+  }
+  function takeFx(pool, n, maker) {
+    while (pool.length < n) pool.push(maker());
+    for (let i = 0; i < pool.length; i++) setCss(pool[i], 'display', i < n ? '' : 'none');
+    return pool;
+  }
   function renderFx() {
-    L.fx.innerHTML = ''; L.trail.innerHTML = '';
+    ensureFx();
     const s = G.state;
     if (lastMove && lastMove.path) {
       const col = COLORS[s.seats[lastMove.p]].hex;
       const pts = lastMove.path.map((c) => { const q = pos(c); return q.x + ',' + q.y; }).join(' ');
-      el('polyline', { points: pts, class: 'trail', stroke: col }, L.trail);
-      const a = pos(lastMove.path[0]); el('circle', { cx: a.x, cy: a.y, r: 0.4, class: 'lastring', stroke: col }, L.trail);
+      setAttr(L.trailLine, 'points', pts);
+      setAttr(L.trailLine, 'stroke', col);
+      setCss(L.trailLine, 'display', '');
+      const a = pos(lastMove.path[0]);
+      setAttr(L.trailStart, 'cx', a.x); setAttr(L.trailStart, 'cy', a.y); setAttr(L.trailStart, 'stroke', col);
+      setCss(L.trailStart, 'display', '');
+    } else {
+      setCss(L.trailLine, 'display', 'none');
+      setCss(L.trailStart, 'display', 'none');
     }
-    if (hintMv) for (const c of [hintMv.from, hintMv.to]) { const q = pos(c); el('circle', { cx: q.x, cy: q.y, r: 0.5, class: 'hintring' }, L.fx); }
+    const hints = hintMv ? [hintMv.from, hintMv.to] : [];
+    takeFx(L.fxHints, hints.length, () => el('circle', { class: 'hintring', r: 0.5, cx: 0, cy: 0 }, L.fx)).forEach((c, i) => {
+      if (i >= hints.length) return;
+      const q = pos(hints[i]); setAttr(c, 'cx', q.x); setAttr(c, 'cy', q.y);
+    });
     L.marbles.querySelectorAll('.marble').forEach((g) => g.classList.toggle('picked', +g.dataset.c === sel));
     if (sel !== null) {
       tickPickLook();
       const col = COLORS[s.seats[s.turn]].hex, q = pos(sel);
-      el('circle', { cx: q.x, cy: q.y, r: 0.56, class: 'sel' }, L.fx);
-      for (const t of targets) {
-        const p = pos(t);
-        el('circle', { cx: p.x, cy: p.y, r: 0.2, fill: col, class: 'tgt' }, L.fx);
-        el('circle', { cx: p.x, cy: p.y, r: 0.38, stroke: col, class: 'tgtring' }, L.fx);
-      }
+      setAttr(L.fxSel, 'cx', q.x); setAttr(L.fxSel, 'cy', q.y);
+      setCss(L.fxSel, 'display', '');
+      takeFx(L.fxTgts, targets.length, () => el('circle', { class: 'tgt', r: 0.2, cx: 0, cy: 0 }, L.fx)).forEach((c, i) => {
+        if (i >= targets.length) return;
+        const p = pos(targets[i]); setAttr(c, 'cx', p.x); setAttr(c, 'cy', p.y); setAttr(c, 'fill', col);
+      });
+      takeFx(L.fxRings, targets.length, () => el('circle', { class: 'tgtring', r: 0.38, cx: 0, cy: 0 }, L.fx)).forEach((c, i) => {
+        if (i >= targets.length) return;
+        const p = pos(targets[i]); setAttr(c, 'cx', p.x); setAttr(c, 'cy', p.y); setAttr(c, 'stroke', col);
+      });
+    } else {
+      setCss(L.fxSel, 'display', 'none');
+      takeFx(L.fxTgts, 0); takeFx(L.fxRings, 0);
     }
-    // pointer cursor only where useful
     L.hits.querySelectorAll('.hit').forEach((h) => {
       const c = +h.dataset.c;
       h.classList.toggle('nopt', !(canAct() && (s.board[c] === s.turn || targets.includes(c))));
@@ -684,14 +736,28 @@
     b.style.borderColor = col.hex;
     b.style.boxShadow = `0 0 22px ${col.hex}55`;
     b.classList.toggle('think', s.winner === -1 && !isHuman(s.turn));
-    const pl = $('players'); pl.innerHTML = '';
+    const pl = $('players');
+    if (pl.children.length !== s.n) {
+      pl.innerHTML = '';
+      for (let p = 0; p < s.n; p++) {
+        const d = document.createElement('div');
+        d.className = 'pl';
+        d.innerHTML = '<span class="d"></span><span class="nm"></span><span class="cnt"></span>';
+        pl.appendChild(d);
+      }
+    }
     for (let p = 0; p < s.n; p++) {
-      const c = COLORS[s.seats[p]], d = document.createElement('div');
-      d.className = 'pl' + (p === s.turn && s.winner === -1 ? ' on' : '');
+      const c = COLORS[s.seats[p]], d = pl.children[p];
+      d.classList.toggle('on', p === s.turn && s.winner === -1);
       d.style.setProperty('--c', c.hex);
+      d.querySelector('.d').style.background = c.hex;
       const kind = isHuman(p) ? '' : ` \u00b7 ${cap(G.cfg.seats[p].level)} CPU`;
-      d.innerHTML = `<span class="d" style="background:${c.hex}"></span><span>${c.name}${kind}</span><span class="cnt">${E.inGoalCount(s, p)}/10</span>`;
-      pl.appendChild(d);
+      const label = c.name + kind;
+      const nm = d.querySelector('.nm');
+      if (nm.textContent !== label) nm.textContent = label;
+      const cnt = E.inGoalCount(s, p) + '/10';
+      const ce = d.querySelector('.cnt');
+      if (ce.textContent !== cnt) ce.textContent = cnt;
     }
     const anyHuman = humanCount() > 0;
     $('undoBtn').hidden = !anyHuman; $('hintBtn').hidden = !anyHuman;
@@ -1204,7 +1270,7 @@
         later(() => ga.classList.remove('sneeze'), 650);
         floatFlair(ga, 'sweat');
         const ca = cellOf(st.a);
-        eachLive((o) => { if (o !== ga && E.DIST[ca][+o.dataset.c] <= 1) shudder(+o.dataset.c, 'tremble'); });
+        eachLive((o) => { if (o !== ga && E.DIST[ca][+o.dataset.c] <= 1) shudder(+o.dataset.c, 'tremble', ca, E.DIST[ca][+o.dataset.c] * 35 + Math.random() * 120); });
       }
     },
     singer(st, reason) {
@@ -1426,13 +1492,35 @@
     const id = E.INDEX.get(k);
     return id === undefined ? null : id;
   }
-  function shudder(cell, kind) {
+  function shudder(cell, kind, fromCell, delay) {
     const m = marbleByCell(cell);
     if (!m || busyFace(m)) return;
-    m.classList.remove('flinch', 'tremble', 'oi');
-    void m.getBoundingClientRect();
-    m.classList.add(kind);
-    setTimeout(() => m.classList.remove('flinch', 'tremble', 'oi'), 420);
+    const run = () => {
+      if (!m.isConnected || busyFace(m)) return;
+      let dx = 0, dy = 0;
+      if (fromCell != null) {
+        const a = pos(cell), b = pos(fromCell);
+        dx = a.x - b.x; dy = a.y - b.y;
+        const len = Math.hypot(dx, dy) || 1;
+        dx /= len; dy /= len;
+      } else {
+        const ang = Math.random() * Math.PI * 2;
+        dx = Math.cos(ang); dy = Math.sin(ang);
+      }
+      const amp = 3.2 + Math.random() * 4.2;
+      const rot = (5 + Math.random() * 8) * (dx < 0 ? -1 : 1);
+      const dur = 0.26 + Math.random() * 0.16;
+      m.style.setProperty('--shudder-x', amp * dx + 'px');
+      m.style.setProperty('--shudder-y', amp * dy + 'px');
+      m.style.setProperty('--shudder-rot', rot.toFixed(1) + 'deg');
+      m.style.setProperty('--shudder-dur', dur.toFixed(2) + 's');
+      m.classList.remove('flinch', 'tremble', 'oi');
+      void m.getBoundingClientRect();
+      m.classList.add(kind === 'flinch' ? 'flinch' : (kind || 'tremble'));
+      later(() => { if (m.isConnected) m.classList.remove('flinch', 'tremble', 'oi'); }, dur * 1000 + 40);
+    };
+    if (delay > 0) later(run, delay);
+    else run();
   }
   function hopOi(cell, hopperEnd) {
     const m = marbleByCell(cell);
@@ -1461,7 +1549,10 @@
   function trembleAdj(land, jumper) {
     for (let d = 0; d < 6; d++) {
       const n = E.NEIGH[land * 6 + d];
-      if (n >= 0 && n !== jumper && G && G.state.board[n] >= 0) shudder(n, 'tremble');
+      if (n >= 0 && n !== jumper && G && G.state.board[n] >= 0) {
+        const dist = (E.DIST[n] && E.DIST[n][land]) || 1;
+        shudder(n, 'tremble', land, dist * 35 + Math.random() * 120);
+      }
     }
   }
   function pulseHole(cell, tip, kind, scale) {
@@ -1495,7 +1586,7 @@
   function animate(path, tip) {
     return new Promise((resolve) => {
       const src = L.marbles.querySelector(`[data-c="${path[0]}"]`);
-      if (src) src.style.opacity = 0;
+      if (src) { src.style.transition = 'none'; src.style.opacity = '0'; }
       const p0 = pos(path[0]), g = marbleEl(tip, p0.x, p0.y, false);
       g.classList.add('hopping');
       L.anim.appendChild(g);
@@ -1545,7 +1636,17 @@
           else g.classList.add('land-jiggle');
           if (path.length >= 3) setFace(g, 'pleased');
           if (hasStoryRole(landCell, 'showoff') && !reduceMotion()) { g.classList.add('celebrate'); setFace(g, 'happy'); }
-          later(() => { L.anim.innerHTML = ''; resolve(); }, 360);
+          later(() => {
+            if (src && src.isConnected) {
+              const endP = pos(path[path.length - 1]);
+              src.style.transition = 'none';
+              src.setAttribute('transform', `translate(${endP.x},${endP.y})`);
+              src.dataset.c = String(path[path.length - 1]);
+              src.style.opacity = '1';
+            }
+            L.anim.innerHTML = '';
+            resolve();
+          }, 360);
         }
       })(t0);
     });
