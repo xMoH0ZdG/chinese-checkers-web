@@ -32,6 +32,7 @@
       o.type = type || 'sine'; o.frequency.value = freq;
       g.gain.setValueAtTime(vol || 0.08, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
+      o.onended = () => { try { o.disconnect(); g.disconnect(); } catch (e) { /* already gone */ } };
     } catch (e) { /* no audio */ }
   }
   function tipPitch(tip) { return [1.0, 1.14, 0.9, 1.08, 0.84, 1.2][tip] || 1; }
@@ -46,6 +47,7 @@
       g.gain.setValueAtTime(vol || 0.04, t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
+      o.onended = () => { try { o.disconnect(); g.disconnect(); } catch (e) { /* already gone */ } };
     } catch (e) { /* no audio */ }
   }
   const sfx = {
@@ -130,8 +132,6 @@
       el('stop', { offset: '.45', 'stop-color': c.hex }, g);
       el('stop', { offset: '1', 'stop-color': shade(c.hex, -0.5) }, g);
     });
-    const fl = el('filter', { id: 'shadow', x: '-30%', y: '-30%', width: '160%', height: '160%' }, defs);
-    el('feDropShadow', { dx: '0.04', dy: '0.09', stdDeviation: '0.06', 'flood-color': '#000', 'flood-opacity': '.55' }, fl);
     const bg = el('linearGradient', { id: 'wood', x1: '0', y1: '0', x2: '1', y2: '1' }, defs);
     el('stop', { offset: '0', 'stop-color': '#3d3377' }, bg); el('stop', { offset: '1', 'stop-color': '#2a2257' }, bg);
 
@@ -147,6 +147,7 @@
     L.zones = el('g', { class: 'zones', mask: 'url(#boardMask)' }, L.rot); L.holes = el('g', {}, L.rot); L.zoneLine = el('g', {}, L.rot);
     L.ripples = el('g', { class: 'ripples' }, L.rot); L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
     L.fx = el('g', {}, L.rot); L.marks = el('g', {}, L.rot); L.anim = el('g', {}, L.rot); L.hits = el('g', {}, L.rot);
+    L.zoneFills = L.zoneLines = L.zoneMarks = null;
     for (const k of E.CELLS) {
       const p = pos(k.id);
       el('circle', { cx: p.x, cy: p.y, r: 0.36, class: 'hole', id: 'h' + k.id }, L.holes);
@@ -171,24 +172,45 @@
     const ex = (nx / nl) * 1.05, ey = (ny / nl) * 1.05;
     return `${ax},${ay} ${b1.x - ex},${b1.y - ey} ${b2.x + ex},${b2.y + ey}`;
   }
-  function addTargetMark(t, col, role) {
+  function setAttr(node, k, v) { const s = String(v); if (node.getAttribute(k) !== s) node.setAttribute(k, s); }
+  function setCss(node, k, v) { if (node.style[k] !== v) node.style[k] = v; }
+  function addTargetMark(t, col, role, existing) {
     const ap = pos(E.TIP_CELL[t]), len = Math.hypot(ap.x, ap.y) || 1;
-    const g = el('g', { class: 'tmark' + (role === 'foreign' ? ' foreign' : ''), transform: `translate(${ap.x + (ap.x / len) * 0.88},${ap.y + (ap.y / len) * 0.88})` }, L.marks);
-    g.style.opacity = role === 'foreign' ? 0.4 : 0.7;
-    const inner = el('g', { class: 'tmark-up' }, g);
-    inner.style.transform = `rotate(${-viewAngle}deg)`;
-    el('circle', { r: 0.16, fill: '#15122acc', stroke: col, 'stroke-width': 0.045 }, inner);
-    el('circle', { r: 0.06, fill: col }, inner);
-    el('path', { d: 'M0,-0.16 L0,-0.42 L0.28,-0.29 Z', fill: col, stroke: '#fff', 'stroke-width': 0.03, 'stroke-linejoin': 'round' }, inner);
+    const xf = `translate(${ap.x + (ap.x / len) * 0.88},${ap.y + (ap.y / len) * 0.88})`;
+    let g = existing;
+    if (!g) {
+      g = el('g', { class: 'tmark', transform: xf }, L.marks);
+      const inner = el('g', { class: 'tmark-up' }, g);
+      inner.style.transform = `rotate(${-viewAngle}deg)`;
+      el('circle', { class: 'tmark-bg', r: 0.16, fill: '#15122acc', 'stroke-width': 0.045 }, inner);
+      el('circle', { class: 'tmark-dot', r: 0.06 }, inner);
+      el('path', { class: 'tmark-flag', d: 'M0,-0.16 L0,-0.42 L0.28,-0.29 Z', 'stroke-width': 0.03, 'stroke-linejoin': 'round' }, inner);
+    } else setAttr(g, 'transform', xf);
+    setAttr(g, 'class', 'tmark' + (role === 'foreign' ? ' foreign' : ''));
+    setCss(g, 'opacity', role === 'foreign' ? '0.4' : '0.7');
+    const inner = g.querySelector('.tmark-up');
+    const up = `rotate(${-viewAngle}deg)`;
+    if (inner && inner.style.transform !== up) inner.style.transform = up;
+    const bg = g.querySelector('.tmark-bg'), dot = g.querySelector('.tmark-dot'), flag = g.querySelector('.tmark-flag');
+    if (bg) setAttr(bg, 'stroke', col);
+    if (dot) setAttr(dot, 'fill', col);
+    if (flag) { setAttr(flag, 'fill', col); setAttr(flag, 'stroke', '#fff'); }
+    return g;
   }
   function paintZones() {
     if (!L.zones) return;
-    L.zones.innerHTML = ''; L.zoneLine.innerHTML = ''; L.marks.innerHTML = '';
     const s = G.state;
+    if (!L.zoneFills) {
+      L.zoneFills = []; L.zoneLines = []; L.zoneMarks = [];
+      for (let t = 0; t < 6; t++) {
+        L.zoneFills[t] = el('polygon', { points: tipFillPoints(t), class: 'zone-fill' }, L.zones);
+        L.zoneLines[t] = el('polygon', { points: tipPoints(t, 0.12), class: 'zone-line' }, L.zoneLine);
+        L.zoneMarks[t] = addTargetMark(t, '#000', 'foreign');
+      }
+    }
     const startOf = Array(6).fill(-1), goalOf = Array(6).fill(-1);
     s.seats.forEach((tip, p) => { startOf[tip] = p; goalOf[(tip + 3) % 6] = p; });
     const myStart = s.seats[s.turn], myGoal = (myStart + 3) % 6;
-    E.CELLS.forEach((k) => { const h = $('h' + k.id); h.removeAttribute('style'); h.setAttribute('class', 'hole'); });
     for (let t = 0; t < 6; t++) {
       const startP = startOf[t], goalP = goalOf[t];
       const isOff = startP < 0 && goalP < 0;
@@ -197,28 +219,46 @@
       const fillOwner = startP >= 0 ? startP : goalP;
       const raw = isOff ? '#0c0a18' : COLORS[s.seats[fillOwner]].hex;
       const fillCol = isOff ? raw : shade(raw, -0.25);
-      const fillOp = isOff ? 0.42 : (role === 'foreign' ? 0.12 : (startP >= 0 ? 0.20 : 0.26));
-      const poly = el('polygon', { points: tipFillPoints(t), class: 'zone-fill ' + role }, L.zones);
-      poly.style.fill = fillCol; poly.style.fillOpacity = fillOp;
-      if (!isOff && t === myGoal && !reduceMotion()) poly.classList.add('zone-breathe');
+      const fillOp = String(isOff ? 0.42 : (role === 'foreign' ? 0.12 : (startP >= 0 ? 0.20 : 0.26)));
+      const poly = L.zoneFills[t];
+      const cls = 'zone-fill ' + role + (!isOff && t === myGoal && !reduceMotion() ? ' zone-breathe' : '');
+      setAttr(poly, 'class', cls);
+      setCss(poly, 'fill', fillCol);
+      setCss(poly, 'fillOpacity', fillOp);
+      const line = L.zoneLines[t], mark = L.zoneMarks[t];
       if (goalP >= 0) {
         const col = COLORS[s.seats[goalP]].hex;
-        const line = el('polygon', { points: tipPoints(t, 0.12), class: 'zone-target ' + role }, L.zoneLine);
-        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.3;
-        addTargetMark(t, col, role);
+        setAttr(line, 'points', tipPoints(t, 0.12));
+        setAttr(line, 'class', 'zone-target ' + role);
+        setCss(line, 'stroke', col);
+        setCss(line, 'opacity', role === 'foreign' ? '0.3' : '');
+        setCss(line, 'display', '');
+        setCss(mark, 'display', '');
+        addTargetMark(t, col, role, mark);
       } else if (startP >= 0) {
         const col = COLORS[s.seats[startP]].hex;
-        const line = el('polygon', { points: tipPoints(t, 0.1), class: 'zone-start ' + role }, L.zoneLine);
-        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.2;
+        setAttr(line, 'points', tipPoints(t, 0.1));
+        setAttr(line, 'class', 'zone-start ' + role);
+        setCss(line, 'stroke', col);
+        setCss(line, 'opacity', role === 'foreign' ? '0.2' : '');
+        setCss(line, 'display', '');
+        setCss(mark, 'display', 'none');
+      } else {
+        setCss(line, 'display', 'none');
+        setCss(mark, 'display', 'none');
       }
       E.HOME[t].forEach((c) => {
         const h = $('h' + c);
-        if (isOff) { h.setAttribute('class', 'hole off'); return; }
+        if (isOff) {
+          setAttr(h, 'class', 'hole off');
+          if (h.hasAttribute('style')) h.removeAttribute('style');
+          return;
+        }
         const col = COLORS[s.seats[goalP >= 0 ? goalP : startP]].hex;
-        h.setAttribute('class', 'hole home ' + role + (goalP >= 0 ? ' goal' : ' start'));
-        h.style.stroke = col + (goalP >= 0 ? '66' : '44');
-        h.style.fill = col + (goalP >= 0 ? '18' : '0d');
-        if (role === 'foreign') h.style.opacity = '0.45';
+        setAttr(h, 'class', 'hole home ' + role + (goalP >= 0 ? ' goal' : ' start'));
+        setCss(h, 'stroke', col + (goalP >= 0 ? '66' : '44'));
+        setCss(h, 'fill', col + (goalP >= 0 ? '18' : '0d'));
+        setCss(h, 'opacity', role === 'foreign' ? '0.45' : '');
       });
     }
   }
@@ -245,6 +285,8 @@
   function setMouth(g, kind) {
     const line = g.querySelector('.mouth-line'), open = g.querySelector('.mouth-open');
     if (!line) return;
+    if (g.dataset.mouth === kind) return;
+    g.dataset.mouth = kind;
     const openish = kind === 'oh' || kind === 'yawn';
     line.style.opacity = openish ? '0' : '1';
     if (open) {
@@ -256,30 +298,38 @@
   }
   function setFace(g, mood) {
     if (!g) return;
-    clearMoodClasses(g);
-    if (mood && mood !== 'rest') g.classList.add(mood);
+    const want = mood && mood !== 'rest' ? mood : 'rest';
     const mouth = ({ happy:'happy', pleased:(g.dataset.cat === '1' ? 'cat' : 'smile'), celebrate:'happy',
       worried:'worried', sad:'sad', determined:'determined', glare:'determined', asleep:'rest', eager:'grin',
       yawn:'yawn', oi:'oh', dance:'happy', 'in-love':(g.dataset.cat === '1' ? 'cat' : 'happy') })[mood] || 'rest';
+    if (g.dataset.face === want && g.dataset.mouth === mouth) return;
+    clearMoodClasses(g);
+    if (want !== 'rest') g.classList.add(want);
+    g.dataset.face = want;
     setMouth(g, mouth);
   }
   function marbleByCell(c) { return L.marbles && L.marbles.querySelector(`[data-c="${c}"]`); }
   function eachLive(fn) { if (L.marbles) L.marbles.querySelectorAll('.marble').forEach(fn); }
   function setGlance(g, dx, dy, amt) {
+    const len = Math.hypot(dx, dy);
+    const a = !len ? 0 : (amt == null ? 0.12 : amt);
+    const key = (!len || !a ? '0' : dx.toFixed(3) + ',' + dy.toFixed(3) + ',' + a) + '@' + viewAngle;
+    if (g.dataset.glance === key) return;
+    g.dataset.glance = key;
     const looks = g.querySelectorAll('.look');
     const face = g.querySelector('.face');
-    const len = Math.hypot(dx, dy);
-    if (!len) {
-      looks.forEach((n) => n.setAttribute('transform', 'translate(0,0)'));
-      if (face) face.setAttribute('transform', 'translate(0,0)');
+    if (!len || !a) {
+      looks.forEach((n) => { if (n.getAttribute('transform') !== 'translate(0,0)') n.setAttribute('transform', 'translate(0,0)'); });
+      if (face && face.getAttribute('transform') !== 'translate(0,0)') face.setAttribute('transform', 'translate(0,0)');
       return;
     }
     const ang = viewAngle * Math.PI / 180;
     const sx = (dx * Math.cos(ang) - dy * Math.sin(ang)) / len;
     const sy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / len;
-    const a = amt == null ? 0.12 : amt;
-    looks.forEach((n) => n.setAttribute('transform', `translate(${sx * a},${sy * a})`));
-    if (face) face.setAttribute('transform', `translate(${sx * a * 0.4},${sy * a * 0.4})`);
+    const tLook = `translate(${sx * a},${sy * a})`;
+    const tFace = `translate(${sx * a * 0.4},${sy * a * 0.4})`;
+    looks.forEach((n) => { if (n.getAttribute('transform') !== tLook) n.setAttribute('transform', tLook); });
+    if (face && face.getAttribute('transform') !== tFace) face.setAttribute('transform', tFace);
   }
   function glanceAt(g, x, y, amt) {
     const c = +g.dataset.c, a = pos(c);
@@ -336,8 +386,11 @@
         if (v === 0 || v === 2) setFace(g, 'eager');
         else setFace(g, 'rest');
         if (v === 0 || v === 3) g.classList.add('eager-brow');
+        else g.classList.remove('eager-brow');
+      } else {
+        g.classList.remove('eager-brow');
+        setFace(g, 'rest');
       }
-      else setFace(g, 'rest');
     });
     syncLooks();
     tickStories('tick');
@@ -402,18 +455,32 @@
   function eventToBoard(ev) {
     const src = ev.touches ? ev.touches[0] : ev;
     if (!src) return null;
+    return clientToBoard(src.clientX, src.clientY);
+  }
+  function clientToBoard(clientX, clientY) {
     const ctm = svg.getScreenCTM();
     if (!ctm) return null;
     const pt = svg.createSVGPoint();
-    pt.x = src.clientX; pt.y = src.clientY;
+    pt.x = clientX; pt.y = clientY;
     const p = pt.matrixTransform(ctm.inverse());
     const a = -viewAngle * Math.PI / 180;
     return { x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) };
   }
+  let pendingPtr = null;
   function onPointerMove(ev) {
     if (!G || $('game').hidden || bored) return;
-    pointerBoard = eventToBoard(ev);
-    if (!lookRaf) lookRaf = requestAnimationFrame(() => { lookRaf = 0; syncLooks(); });
+    const src = ev.touches ? ev.touches[0] : ev;
+    if (!src) return;
+    pendingPtr = { x: src.clientX, y: src.clientY };
+    if (!lookRaf) lookRaf = requestAnimationFrame(flushPointerLook);
+  }
+  function flushPointerLook() {
+    lookRaf = 0;
+    if (pendingPtr) {
+      pointerBoard = clientToBoard(pendingPtr.x, pendingPtr.y);
+      pendingPtr = null;
+    }
+    syncLooks();
   }
   function onPointerLeave() {
     pointerBoard = null;
@@ -426,65 +493,83 @@
     syncLooks();
     pickLookTimer = later(tickPickLook, 480);
   }
-  function scheduleJiggle(g) {
-    if (reduceMotion()) return;
-    later(() => {
-      if (!g.isConnected) return;
-      if (busyFace(g) || g.classList.contains('flinch') || g.classList.contains('tremble') || g.classList.contains('asleep') || g.classList.contains('dance') || g.classList.contains('picked') || bored) {
-        scheduleJiggle(g); return;
-      }
-      const r = Math.random();
-      const done = (ms, fn) => later(() => { if (fn) fn(); if (g.isConnected) scheduleJiggle(g); }, ms);
-      if (r < 0.26) {
-        g.classList.add('jiggle');
-        later(() => g.classList.remove('jiggle'), 620);
-        done(700);
-      } else if (r < 0.42) {
-        g.classList.add('blep');
-        done(1400, () => g.classList.remove('blep'));
-      } else if (r < 0.54) {
-        g.classList.add('derp');
-        g.dataset.holdGlance = '1';
-        const Leye = g.querySelector('.eye.left .look'), Reye = g.querySelector('.eye.right .look');
-        if (Leye) Leye.setAttribute('transform', 'translate(0.12,0.04)');
-        if (Reye) Reye.setAttribute('transform', 'translate(-0.12,0.04)');
-        done(1100, () => { g.classList.remove('derp'); delete g.dataset.holdGlance; setGlance(g, 0, 0); });
-      } else if (r < 0.66) {
-        g.classList.add('wink');
-        later(() => g.classList.remove('wink'), 360);
-        done(420);
-      } else if (r < 0.80) {
-        g.classList.add('stretch');
-        later(() => g.classList.remove('stretch'), 850);
-        done(900);
-      } else {
-        g.dataset.holdGlance = '1';
-        setGlance(g, 0, 0);
-        setFace(g, 'eager');
-        done(1400, () => { delete g.dataset.holdGlance; applyMoods(); });
-      }
-    }, 5000 + Math.random() * 9000);
+  let fidgetTimer = 0;
+  const MAX_BLINK = 2, MAX_FIDGET = 2;
+  const FIDGET_CLS = ['flinch','tremble','asleep','dance','picked','jiggle','blink','wink','stretch','blep','derp','shake','hiccup','sneeze','sway','clumsy','hyper','droop'];
+  function fidgetBusy(g) {
+    if (busyFace(g) || g.dataset.holdGlance === '1') return true;
+    for (let i = 0; i < FIDGET_CLS.length; i++) if (g.classList.contains(FIDGET_CLS[i])) return true;
+    return false;
   }
-  function scheduleBlink(g) {
+  function startFidgetPulse() {
+    clearTimeout(fidgetTimer);
     if (reduceMotion()) return;
-    later(() => {
-      if (!g.isConnected) return;
-      if (!busyFace(g) && !g.classList.contains('asleep') && !bored) {
-        g.classList.add('blink');
-        later(() => g.classList.remove('blink'), 280);
-        const twin = twinOf(g);
-        if (twin && !busyFace(twin) && !twin.classList.contains('asleep')) {
-          twin.classList.add('blink');
-          later(() => twin.classList.remove('blink'), 280);
-        }
+    const tick = () => {
+      fidgetTimer = later(tick, 450 + Math.random() * 250);
+      if (!G || $('game').hidden || bored) return;
+      const live = [];
+      let blinking = 0, fidgeting = 0;
+      eachLive((g) => {
+        if (g.classList.contains('blink') || g.classList.contains('wink')) blinking++;
+        if (g.classList.contains('jiggle') || g.classList.contains('blep') || g.classList.contains('derp') || g.classList.contains('stretch')) fidgeting++;
+        if (!fidgetBusy(g)) live.push(g);
+      });
+      if (!live.length) return;
+      if (blinking < MAX_BLINK && Math.random() < 0.55) {
+        playBlink(live[(Math.random() * live.length) | 0]);
       }
-      scheduleBlink(g);
-    }, 2800 + Math.random() * 6000);
+      if (fidgeting < MAX_FIDGET && Math.random() < 0.38) {
+        const g = live[(Math.random() * live.length) | 0];
+        if (!g.classList.contains('blink') && !g.classList.contains('wink')) playFidget(g);
+      }
+    };
+    fidgetTimer = later(tick, 800);
+  }
+  function playBlink(g) {
+    if (!g || busyFace(g) || g.classList.contains('asleep') || bored) return;
+    g.classList.add('blink');
+    later(() => g.classList.remove('blink'), 280);
+    const twin = twinOf(g);
+    if (twin && !busyFace(twin) && !twin.classList.contains('asleep')) {
+      twin.classList.add('blink');
+      later(() => twin.classList.remove('blink'), 280);
+    }
+  }
+  function playFidget(g) {
+    if (!g || fidgetBusy(g) || bored) return;
+    const r = Math.random();
+    if (r < 0.26) {
+      g.classList.add('jiggle');
+      later(() => g.classList.remove('jiggle'), 620);
+    } else if (r < 0.42) {
+      g.classList.add('blep');
+      later(() => g.classList.remove('blep'), 1400);
+    } else if (r < 0.54) {
+      g.classList.add('derp');
+      g.dataset.holdGlance = '1';
+      delete g.dataset.glance;
+      const Leye = g.querySelector('.eye.left .look'), Reye = g.querySelector('.eye.right .look');
+      if (Leye) Leye.setAttribute('transform', 'translate(0.12,0.04)');
+      if (Reye) Reye.setAttribute('transform', 'translate(-0.12,0.04)');
+      later(() => { g.classList.remove('derp'); delete g.dataset.holdGlance; setGlance(g, 0, 0); }, 1100);
+    } else if (r < 0.66) {
+      g.classList.add('wink');
+      later(() => g.classList.remove('wink'), 360);
+    } else if (r < 0.80) {
+      g.classList.add('stretch');
+      later(() => g.classList.remove('stretch'), 850);
+    } else {
+      g.dataset.holdGlance = '1';
+      setGlance(g, 0, 0);
+      setFace(g, 'eager');
+      later(() => { delete g.dataset.holdGlance; applyMoods(); }, 1400);
+    }
   }
   function marbleEl(tip, x, y, live) {
-    const g = el('g', { class: 'marble', transform: `translate(${x},${y})`, filter: 'url(#shadow)' });
+    const g = el('g', { class: 'marble', transform: `translate(${x},${y})` });
     const inner = el('g', { class: 'inner' }, g); // counter-rotated so eyes and shine stay upright
     inner.style.transform = `rotate(${-viewAngle}deg)`;
+    el('ellipse', { class: 'blob-shadow', cx: 0.05, cy: 0.16, rx: 0.40, ry: 0.33 }, inner);
     const blob = el('g', { class: 'blob' }, inner);
     el('circle', { r: 0.42, class: 'blob-shape', fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.035 }, blob);
     el('ellipse', { cx: 0.05, cy: 0.18, rx: 0.22, ry: 0.12, class: 'blob-shade' }, blob);
@@ -513,20 +598,29 @@
     el('path', { class: 'mouth-line', d: MOUTH.rest }, face);
     el('ellipse', { class: 'mouth-open', cx: 0, cy: 0.20, rx: 0.05, ry: 0.055 }, face);
     el('path', { class: 'tongue', d: 'M -0.04,0.20 Q 0,0.34 0.04,0.20 Z' }, face);
-    if (live !== false) { scheduleJiggle(g); scheduleBlink(g); }
     return g;
   }
   function renderMarbles() {
-    L.marbles.innerHTML = '';
     const s = G.state;
-    for (let p = 0; p < s.n; p++) s.marbles[p].forEach((c) => {
-      const q = pos(c), g = marbleEl(s.seats[p], q.x, q.y, true);
-      g.dataset.c = c; g.dataset.p = p; g.dataset.tip = s.seats[p];
+    const seen = new Set();
+    for (let p = 0; p < s.n; p++) s.marbles[p].forEach((c, i) => {
+      const key = p + '-' + i;
+      seen.add(key);
+      const q = pos(c), xf = `translate(${q.x},${q.y})`;
+      let g = L.marbles.querySelector('.marble[data-id="' + key + '"]');
+      if (!g) {
+        g = marbleEl(s.seats[p], q.x, q.y, true);
+        g.dataset.id = key;
+        L.marbles.appendChild(g);
+      } else {
+        if (g.getAttribute('transform') !== xf) g.setAttribute('transform', xf);
+        if (g.style.opacity) g.style.opacity = '';
+      }
+      g.dataset.c = String(c); g.dataset.p = String(p); g.dataset.tip = String(s.seats[p]);
       tagStoryMarble(g, c, p);
-      if (c === sel) g.classList.add('picked');
-      L.marbles.appendChild(g);
+      g.classList.toggle('picked', c === sel);
     });
-    applyMoods();
+    L.marbles.querySelectorAll('.marble').forEach((g) => { if (!seen.has(g.dataset.id)) g.remove(); });
   }
   function renderFx() {
     L.fx.innerHTML = ''; L.trail.innerHTML = '';
@@ -539,7 +633,6 @@
     }
     if (hintMv) for (const c of [hintMv.from, hintMv.to]) { const q = pos(c); el('circle', { cx: q.x, cy: q.y, r: 0.5, class: 'hintring' }, L.fx); }
     L.marbles.querySelectorAll('.marble').forEach((g) => g.classList.toggle('picked', +g.dataset.c === sel));
-    syncLooks();
     if (sel !== null) {
       tickPickLook();
       const col = COLORS[s.seats[s.turn]].hex, q = pos(sel);
@@ -1238,9 +1331,12 @@
     G = { cfg: JSON.parse(JSON.stringify(c)), state: E.newGame(c.n), hist: [], mem: Array.from({ length: c.n }, () => []) };
     for (const [f, t] of (moves || [])) { const rec = E.applyMove(G.state, f, t); rec.human = isHuman(rec.p); G.hist.push(rec); }
     sel = null; targets = []; hintMv = null; busy = false; lastMove = null; viewTip = -1;
-    tempMood.clear(); bored = false; pointerBoard = null; clearTimeout(idleTimer); clearTimeout(nudgeTimer); clearTimeout(pickLookTimer);
+    tempMood.clear(); bored = false; pointerBoard = null; pendingPtr = null;
+    clearTimeout(idleTimer); clearTimeout(nudgeTimer); clearTimeout(pickLookTimer); clearTimeout(fidgetTimer);
+    if (lookRaf) { cancelAnimationFrame(lookRaf); lookRaf = 0; }
     stories = chooseStories(G.state, moves && moves.length ? savedStories : null, !(moves && moves.length));
     startStoryPulse();
+    startFidgetPulse();
     $('menu').hidden = true; $('game').hidden = false; $('win').hidden = true;
     buildBoard(); paintZones();
     // first orientation without animation
@@ -1372,6 +1468,7 @@
     if (reduceMotion() || !L.ripples) return;
     const p = pos(cell), col = COLORS[tip].hex, k = scale || 1;
     const chain = k > 1.05;
+    while (L.ripples.childNodes.length >= 14) L.ripples.removeChild(L.ripples.firstChild);
     const g = el('g', { class: 'ripple', transform: `translate(${p.x},${p.y})` }, L.ripples);
     if (kind === 'neigh') {
       el('circle', { r: 0.34 * k, class: 'hole-ripple', fill: col, stroke: col }, g);
@@ -1550,7 +1647,7 @@
       d.style.left = Math.random() * 100 + '%';
       d.style.animationDuration = (2.2 + Math.random() * 2.3) + 's';
       d.style.animationDelay = (Math.random() * 0.85) + 's';
-      d.innerHTML = '<svg viewBox="-1 -1 2 2"><circle r="0.86" fill="' + col + '"/><circle cx="-0.28" cy="-0.12" r="0.16" fill="#1a1230"/><circle cx="0.28" cy="-0.12" r="0.16" fill="#1a1230"/><path d="M -0.32,0.28 Q 0,0.55 0.32,0.28" fill="none" stroke="#1a1230" stroke-width="0.1" stroke-linecap="round"/></svg>';
+      d.innerHTML = '<svg viewBox="-1 -1 2 2"><ellipse class="blob-shadow" cx="0.1" cy="0.28" rx="0.82" ry="0.76" fill="rgba(0,0,0,.35)"/><circle r="0.86" fill="' + col + '"/><circle cx="-0.28" cy="-0.12" r="0.16" fill="#1a1230"/><circle cx="0.28" cy="-0.12" r="0.16" fill="#1a1230"/><path d="M -0.32,0.28 Q 0,0.55 0.32,0.28" fill="none" stroke="#1a1230" stroke-width="0.1" stroke-linecap="round"/></svg>';
       cf.appendChild(d);
     }
     $('win').hidden = false; sfx.win(); drop('cc.save');

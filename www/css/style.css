@@ -120,13 +120,14 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 }
 .marble.flinch .blob{animation:blobFlinch .38s ease-out}
 .marble.tremble .blob{animation:blobTremble .32s ease-out}
+.marble .blob-shadow{fill:#000;opacity:.32;pointer-events:none}
 .marble .hl{fill:rgba(255,255,255,.62)}
 .marble .hl2{fill:rgba(255,255,255,.78)}
 .marble .blob-shade{fill:rgba(0,0,0,.18)}
 .marble .eye{transform-box:fill-box;transform-origin:center}
 .marble .face{transform-box:fill-box;transform-origin:center;transition:transform .22s ease-out}
 .marble .look{transition:transform .2s ease-out}
-.marble .eye-dot{fill:#1a1230;transform-box:fill-box;transform-origin:center;transition:transform .55s ease,opacity .4s ease}
+.marble .eye-dot{fill:#1a1230;transform-box:fill-box;transform-origin:center;transition:opacity .4s ease}
 .marble .eye-arc,.marble .eye-line{fill:none;stroke:#1a1230;stroke-width:.042;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .45s ease}
 .marble .blush{fill:#ff8aa0;opacity:.2;transition:opacity .45s ease}
 .marble .brow{fill:none;stroke:#1a1230;stroke-width:.03;stroke-linecap:round;opacity:0;transition:opacity .35s ease,transform .35s ease;transform-box:fill-box;transform-origin:center}
@@ -161,7 +162,7 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 @keyframes shakeHead{0%,100%{transform:rotate(0)}25%{transform:rotate(-14deg)}50%{transform:rotate(12deg)}75%{transform:rotate(-8deg)}}
 .marble.droop .blob{transform:scale(1.04,.86) translateY(.06px)}
 
-.marble .mouth-line{fill:none;stroke:#1a1230;stroke-width:.032;stroke-linecap:round;stroke-linejoin:round;transition:opacity .4s ease,d .5s ease}
+.marble .mouth-line{fill:none;stroke:#1a1230;stroke-width:.032;stroke-linecap:round;stroke-linejoin:round;transition:opacity .4s ease}
 .marble .mouth-open{fill:#1a1230;opacity:0;transition:opacity .4s ease}
 .marble.happy .blush,.marble.pleased .blush,.marble.celebrate .blush,.marble.dance .blush{opacity:.62}
 .marble.eager .eye-dot{transform:scale(1.05,1.05)}
@@ -255,7 +256,7 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .confetti i{position:absolute;top:-20px;width:9px;height:14px;opacity:.9;animation:fall linear forwards}
 .confetti .mini-blob{position:absolute;top:-28px;width:22px;height:22px;animation:fall linear forwards;pointer-events:none}
-.confetti .mini-blob svg{width:100%;height:100%;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.confetti .mini-blob svg{width:100%;height:100%;display:block}
 @keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 .toast{position:absolute;left:50%;bottom:max(90px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#000c;color:#fff;padding:.6rem 1rem;border-radius:999px;font-size:.9rem;z-index:30;max-width:90%;text-align:center;pointer-events:none}
 @media (prefers-reduced-motion:reduce){
