@@ -99,8 +99,10 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .hole.off{fill:#0a0814;stroke:rgba(255,255,255,.035)}
 .zones{pointer-events:none}
 .zone-fill{stroke:none;pointer-events:none}
-.zone-start{fill:none;stroke-width:.045;stroke-linejoin:round;pointer-events:none;opacity:.22}
-.zone-target{fill:none;stroke-width:.055;stroke-linejoin:round;stroke-dasharray:.18 .2;pointer-events:none;opacity:.48}
+.zone-fill.zone-breathe{animation:zoneBreathe 3.2s ease-in-out infinite}
+@keyframes zoneBreathe{0%,100%{opacity:1}50%{opacity:.7}}
+.zone-start{fill:none;stroke-width:.05;stroke-linejoin:round;pointer-events:none;opacity:.32}
+.zone-target{fill:none;stroke-width:.06;stroke-linejoin:round;stroke-dasharray:.18 .2;pointer-events:none;opacity:.62}
 .tmark{pointer-events:none}
 .tmark-up{transform-box:fill-box;transform-origin:center;transition:transform .8s cubic-bezier(.5,0,.2,1)}
 .marble{transition:opacity .15s}
@@ -109,13 +111,21 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .marble.jiggle .blob{animation:blobJiggle .6s ease-in-out}
 .marble.hopping .blob{animation:none}
 .marble.land-jiggle .blob{animation:landJiggle .35s ease-out}
+.marble.picked .blob{animation:pickWiggle .9s ease-in-out infinite}
+@keyframes pickWiggle{
+  0%,100%{transform:translateY(0) rotate(0) scale(1)}
+  22%{transform:translateY(-.07px) rotate(-5deg) scale(1.06,.94)}
+  48%{transform:translateY(0) rotate(0) scale(1)}
+  72%{transform:translateY(-.05px) rotate(5deg) scale(.95,1.06)}
+}
 .marble.flinch .blob{animation:blobFlinch .38s ease-out}
 .marble.tremble .blob{animation:blobTremble .32s ease-out}
 .marble .hl{fill:rgba(255,255,255,.62)}
 .marble .hl2{fill:rgba(255,255,255,.78)}
 .marble .blob-shade{fill:rgba(0,0,0,.18)}
 .marble .eye{transform-box:fill-box;transform-origin:center}
-.marble .look{transition:transform .16s ease-out}
+.marble .face{transform-box:fill-box;transform-origin:center;transition:transform .22s ease-out}
+.marble .look{transition:transform .2s ease-out}
 .marble .eye-dot{fill:#1a1230;transform-box:fill-box;transform-origin:center;transition:transform .55s ease,opacity .4s ease}
 .marble .eye-arc,.marble .eye-line{fill:none;stroke:#1a1230;stroke-width:.042;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .45s ease}
 .marble .blush{fill:#ff8aa0;opacity:0;transition:opacity .45s ease}
@@ -183,13 +193,14 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .hit{fill:transparent;cursor:pointer}
 .hit.nopt{cursor:default}
 .sel{fill:none;stroke:#fff;stroke-width:.1;animation:selring 1.1s ease-in-out infinite}
-.tgt{animation:pulse 1.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
-.tgtring{fill:none;stroke-width:.07;opacity:.8}
+.tgt{animation:tgtBreathe 1.5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.tgtring{fill:none;stroke-width:.08;opacity:.85;transform-box:fill-box;transform-origin:center;animation:tgtRing 1.5s ease-in-out infinite}
 .trail{fill:none;stroke-width:.12;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:.02 .26;opacity:.7}
 .lastring{fill:none;stroke-width:.06;opacity:.7}
 .hintring{fill:none;stroke:var(--gold);stroke-width:.12;animation:selring .8s ease-in-out infinite}
 #rot{transition:transform .8s cubic-bezier(.5,0,.2,1);transform-origin:0 0}
-@keyframes pulse{0%,100%{transform:scale(1);opacity:.95}50%{transform:scale(1.28);opacity:.6}}
+@keyframes tgtBreathe{0%,100%{transform:scale(1);opacity:.95}50%{transform:scale(1.22);opacity:.55}}
+@keyframes tgtRing{0%,100%{transform:scale(1);opacity:.8}50%{transform:scale(1.18);opacity:.4}}
 @keyframes selring{0%,100%{opacity:1}50%{opacity:.35}}
 
 /* ---------- overlays ---------- */
@@ -210,7 +221,8 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
   .marble .blob,.marble.jiggle .blob,.marble.land-jiggle .blob,.marble.flinch .blob,.marble.tremble .blob,
   .marble.asleep .blob,.marble.celebrate .blob,.marble.dance .blob,.marble.nudge .blob,.marble.oi .blob,
-  .hole-glow,.hole-ripple,.hole-ring,
+  .hole-glow,.hole-ripple,.hole-ring,.zone-fill.zone-breathe,.tgt,.tgtring,
+  .marble.picked .blob,
   .marble.blink .eye-dot,.marble.flinch .eye-dot{animation:none!important}
 }
 

@@ -197,9 +197,10 @@
       const fillOwner = startP >= 0 ? startP : goalP;
       const raw = isOff ? '#0c0a18' : COLORS[s.seats[fillOwner]].hex;
       const fillCol = isOff ? raw : shade(raw, -0.25);
-      const fillOp = isOff ? 0.35 : (role === 'foreign' ? 0.06 : (startP >= 0 ? 0.09 : 0.12));
+      const fillOp = isOff ? 0.42 : (role === 'foreign' ? 0.12 : (startP >= 0 ? 0.20 : 0.26));
       const poly = el('polygon', { points: tipFillPoints(t), class: 'zone-fill ' + role }, L.zones);
       poly.style.fill = fillCol; poly.style.fillOpacity = fillOp;
+      if (!isOff && t === myGoal && !reduceMotion()) poly.classList.add('zone-breathe');
       if (goalP >= 0) {
         const col = COLORS[s.seats[goalP]].hex;
         const line = el('polygon', { points: tipPoints(t, 0.12), class: 'zone-target ' + role }, L.zoneLine);
@@ -263,13 +264,19 @@
   function eachLive(fn) { if (L.marbles) L.marbles.querySelectorAll('.marble').forEach(fn); }
   function setGlance(g, dx, dy, amt) {
     const looks = g.querySelectorAll('.look');
+    const face = g.querySelector('.face');
     const len = Math.hypot(dx, dy);
-    if (!len) { looks.forEach((n) => n.setAttribute('transform', 'translate(0,0)')); return; }
+    if (!len) {
+      looks.forEach((n) => n.setAttribute('transform', 'translate(0,0)'));
+      if (face) face.setAttribute('transform', 'translate(0,0)');
+      return;
+    }
     const ang = viewAngle * Math.PI / 180;
     const sx = (dx * Math.cos(ang) - dy * Math.sin(ang)) / len;
     const sy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / len;
-    const a = amt == null ? 0.024 : amt;
+    const a = amt == null ? 0.12 : amt;
     looks.forEach((n) => n.setAttribute('transform', `translate(${sx * a},${sy * a})`));
+    if (face) face.setAttribute('transform', `translate(${sx * a * 0.4},${sy * a * 0.4})`);
   }
   function glanceAt(g, x, y, amt) {
     const c = +g.dataset.c, a = pos(c);
@@ -281,12 +288,16 @@
     eachLive((g) => {
       if (busyFace(g) || g.classList.contains('asleep') || g.dataset.holdGlance === '1') return;
       const c = +g.dataset.c;
-      if (selCell != null && c !== selCell && E.DIST[c][selCell] <= 2) {
+      if (selCell != null && c === selCell && targets.length) {
+        const dest = targets[Math.floor(Date.now() / 1000) % targets.length];
+        const b = pos(dest);
+        glanceAt(g, b.x, b.y, 0.15);
+      } else if (selCell != null && c !== selCell && E.DIST[c][selCell] <= 2) {
         const b = pos(selCell);
-        glanceAt(g, b.x, b.y, 0.038);
+        glanceAt(g, b.x, b.y, 0.13);
       } else if (pointerBoard) {
         const a = pos(c), d = Math.hypot(pointerBoard.x - a.x, pointerBoard.y - a.y);
-        if (d > 0.2 && d <= 3.1) glanceAt(g, pointerBoard.x, pointerBoard.y, 0.016);
+        if (d > 0.2 && d <= 3.1) glanceAt(g, pointerBoard.x, pointerBoard.y, 0.09);
         else setGlance(g, 0, 0);
       } else setGlance(g, 0, 0);
     });
@@ -391,11 +402,18 @@
     pointerBoard = null;
     syncLooks();
   }
+  let pickLookTimer = 0;
+  function tickPickLook() {
+    clearTimeout(pickLookTimer);
+    if (sel == null || !targets.length || bored) return;
+    syncLooks();
+    pickLookTimer = later(tickPickLook, 480);
+  }
   function scheduleJiggle(g) {
     if (reduceMotion()) return;
     later(() => {
       if (!g.isConnected) return;
-      if (busyFace(g) || g.classList.contains('flinch') || g.classList.contains('tremble') || g.classList.contains('asleep') || g.classList.contains('dance') || bored) {
+      if (busyFace(g) || g.classList.contains('flinch') || g.classList.contains('tremble') || g.classList.contains('asleep') || g.classList.contains('dance') || g.classList.contains('picked') || bored) {
         scheduleJiggle(g); return;
       }
       g.classList.add('jiggle');
@@ -420,20 +438,21 @@
     const blob = el('g', { class: 'blob' }, inner);
     el('circle', { r: 0.42, class: 'blob-shape', fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.035 }, blob);
     el('ellipse', { cx: 0.05, cy: 0.18, rx: 0.22, ry: 0.12, class: 'blob-shade' }, blob);
-    el('ellipse', { class: 'blush', cx: -0.2, cy: 0.1, rx: 0.08, ry: 0.05 }, blob);
-    el('ellipse', { class: 'blush', cx: 0.2, cy: 0.1, rx: 0.08, ry: 0.05 }, blob);
     el('ellipse', { cx: -0.14, cy: -0.16, rx: 0.13, ry: 0.08, class: 'hl', transform: 'rotate(-32 -0.14 -0.16)' }, blob);
     el('ellipse', { cx: -0.04, cy: -0.23, rx: 0.05, ry: 0.03, class: 'hl2' }, blob);
+    const face = el('g', { class: 'face' }, blob);
+    el('ellipse', { class: 'blush', cx: -0.2, cy: 0.1, rx: 0.08, ry: 0.05 }, face);
+    el('ellipse', { class: 'blush', cx: 0.2, cy: 0.1, rx: 0.08, ry: 0.05 }, face);
     const addEye = (cx, cy) => {
-      const eg = el('g', { class: 'eye', transform: `translate(${cx},${cy})` }, blob);
+      const eg = el('g', { class: 'eye', transform: `translate(${cx},${cy})` }, face);
       const look = el('g', { class: 'look' }, eg);
       el('ellipse', { class: 'eye-dot', rx: 0.058, ry: 0.058 }, look);
       el('path', { class: 'eye-arc', d: 'M -0.075,0.028 Q 0,-0.06 0.075,0.028' }, look);
       el('path', { class: 'eye-line', d: 'M -0.08,0 L 0.08,0' }, look);
     };
     addEye(-0.13, -0.05); addEye(0.13, -0.05);
-    el('path', { class: 'mouth-line', d: MOUTH.rest }, blob);
-    el('ellipse', { class: 'mouth-open', cx: 0, cy: 0.155, rx: 0.045, ry: 0.05 }, blob);
+    el('path', { class: 'mouth-line', d: MOUTH.rest }, face);
+    el('ellipse', { class: 'mouth-open', cx: 0, cy: 0.155, rx: 0.045, ry: 0.05 }, face);
     if (live !== false) { scheduleJiggle(g); scheduleBlink(g); }
     return g;
   }
@@ -461,6 +480,7 @@
     L.marbles.querySelectorAll('.marble').forEach((g) => g.classList.toggle('picked', +g.dataset.c === sel));
     syncLooks();
     if (sel !== null) {
+      tickPickLook();
       const col = COLORS[s.seats[s.turn]].hex, q = pos(sel);
       el('circle', { cx: q.x, cy: q.y, r: 0.56, class: 'sel' }, L.fx);
       for (const t of targets) {
@@ -532,7 +552,7 @@
     G = { cfg: JSON.parse(JSON.stringify(c)), state: E.newGame(c.n), hist: [], mem: Array.from({ length: c.n }, () => []) };
     for (const [f, t] of moves) { const rec = E.applyMove(G.state, f, t); rec.human = isHuman(rec.p); G.hist.push(rec); }
     sel = null; targets = []; hintMv = null; busy = false; lastMove = null; viewTip = -1;
-    tempMood.clear(); bored = false; pointerBoard = null; clearTimeout(idleTimer); clearTimeout(nudgeTimer);
+    tempMood.clear(); bored = false; pointerBoard = null; clearTimeout(idleTimer); clearTimeout(nudgeTimer); clearTimeout(pickLookTimer);
     $('menu').hidden = true; $('game').hidden = false; $('win').hidden = true;
     buildBoard(); paintZones();
     // first orientation without animation
@@ -610,7 +630,7 @@
         m.dataset.holdGlance = '1';
         setFace(m, 'glare');
         const a = pos(+m.dataset.c), b = pos(hopperEnd);
-        setGlance(m, b.x - a.x, b.y - a.y, 0.036);
+        setGlance(m, b.x - a.x, b.y - a.y, 0.14);
         later(() => {
           if (!m.isConnected) return;
           delete m.dataset.holdGlance;
@@ -682,7 +702,7 @@
         const x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e;
         const lift = hop ? Math.sin(u * Math.PI) : 0;
         const [sx, sy] = squash(u, hop);
-        setGlance(g, b.x - a.x, b.y - a.y);
+        setGlance(g, b.x - a.x, b.y - a.y, 0.13);
         g.setAttribute('transform', `translate(${x},${y - lift * 0.48}) scale(${sx},${sy})`);
         if (t < 1) requestAnimationFrame(frame);
         else {
