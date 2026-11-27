@@ -35,4 +35,4 @@ The same `www/` folder is the web root, so nothing needs rewriting.
 
 This repo is deployed to GitHub Pages from `www/` by `.github/workflows/pages.yml`. Asset paths are relative so the app works under the `/chinese-checkers-web/` subpath.
 
-Regenerate icons with `python3 tools/make_icons.py` (needs Pillow). Bump `CACHE` in `www/sw.js` when you ship changes.
+Regenerate icons with `python3 tools/make_icons.py` (needs Pillow). Bump `CACHE` in `www/sw.js` and the `?v=` query strings on the CSS/JS links in `index.html` when you ship changes. The service worker is network-first for app files so updates show up on the next visit.

@@ -198,6 +198,13 @@
     el('ellipse', { cx: 0.05, cy: 0.18, rx: 0.22, ry: 0.12, class: 'blob-shade' }, blob);
     el('ellipse', { cx: -0.14, cy: -0.16, rx: 0.13, ry: 0.08, class: 'hl', transform: 'rotate(-32 -0.14 -0.16)' }, blob);
     el('ellipse', { cx: -0.04, cy: -0.23, rx: 0.05, ry: 0.03, class: 'hl2' }, blob);
+    const addEye = (cx, cy) => {
+      const eg = el('g', { class: 'eye', transform: `translate(${cx},${cy})` }, blob);
+      el('ellipse', { rx: 0.075, ry: 0.09, class: 'eye-white' }, eg);
+      el('ellipse', { cy: 0.016, rx: 0.034, ry: 0.04, class: 'eye-pupil' }, eg);
+      el('ellipse', { cx: -0.012, cy: -0.02, rx: 0.014, ry: 0.012, class: 'eye-shine' }, eg);
+    };
+    addEye(-0.11, -0.02); addEye(0.13, -0.02);
     return g;
   }
   function renderMarbles() {
@@ -338,6 +345,26 @@
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function midCell(a, b) {
+    const A = E.CELLS[a], B = E.CELLS[b];
+    const k = (A.x + B.x) / 2 + ',' + (A.y + B.y) / 2 + ',' + (A.z + B.z) / 2;
+    const id = E.INDEX.get(k);
+    return id === undefined ? null : id;
+  }
+  function shudder(cell, kind) {
+    const m = L.marbles.querySelector(`[data-c="${cell}"]`);
+    if (!m || m.style.opacity === '0' || m.classList.contains('hopping')) return;
+    m.classList.remove('flinch', 'tremble');
+    void m.getBoundingClientRect();
+    m.classList.add(kind);
+    setTimeout(() => m.classList.remove('flinch', 'tremble'), 420);
+  }
+  function trembleAdj(land, jumper) {
+    for (let d = 0; d < 6; d++) {
+      const n = E.NEIGH[land * 6 + d];
+      if (n >= 0 && n !== jumper && G && G.state.board[n] >= 0) shudder(n, 'tremble');
+    }
+  }
   function animate(path, tip) {
     return new Promise((resolve) => {
       const src = L.marbles.querySelector(`[data-c="${path[0]}"]`);
@@ -350,6 +377,13 @@
       let lastSeg = -1;
       const fast = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (fast) { resolve(); L.anim.innerHTML = ''; return; }
+      for (let i = 0; i < path.length - 1; i++) {
+        if (hop) {
+          const over = midCell(path[i], path[i + 1]);
+          if (over != null) setTimeout(() => shudder(over, 'flinch'), i * segDur + segDur * 0.35);
+        }
+        setTimeout(() => trembleAdj(path[i + 1], path[0]), i * segDur + segDur * 0.92);
+      }
       const squash = (u, isHop) => {
         if (!isHop) { const k = Math.sin(u * Math.PI); return [1 + 0.08 * k, 1 - 0.06 * k]; }
         if (u < 0.18) { const k = Math.sin((u / 0.18) * Math.PI); return [1 + 0.30 * k, 1 - 0.24 * k]; }
@@ -460,8 +494,35 @@
 
   // ---------------- boot ----------------
   syncSoundBtn(); renderMenu();
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  if (sessionStorage.getItem('cc.resumeAfterReload') === '1') {
+    sessionStorage.removeItem('cc.resumeAfterReload');
+    const sv = load('cc.save');
+    if (sv && sv.moves && sv.moves.length) startGame(sv.cfg, sv.moves);
   }
-  window.__cc = { get game() { return G; }, startGame, onCell, undo, get busy() { return busy; }, E, AI }; // handy for tests
+  (function bootSW() {
+    if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
+    const justReloaded = sessionStorage.getItem('cc.swReloaded') === '1';
+    if (justReloaded) sessionStorage.removeItem('cc.swReloaded');
+    let reloading = false;
+    // Only auto-reload on a controller swap when this tab was already controlled (an update, not first install).
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloading || justReloaded) return;
+        reloading = true;
+        sessionStorage.setItem('cc.swReloaded', '1');
+        try { if (G && G.state.winner === -1 && G.hist.length) { save(); sessionStorage.setItem('cc.resumeAfterReload', '1'); } } catch (e) { /* ignore */ }
+        location.reload();
+      });
+    }
+    const start = () => {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+        const poke = () => { try { reg.update(); } catch (e) { /* ignore */ } };
+        poke();
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) poke(); });
+      }).catch(() => {});
+    };
+    if (document.readyState === 'complete') start();
+    else window.addEventListener('load', start);
+  })();
+  window.__cc = { get game() { return G; }, startGame, onCell, undo, get busy() { return busy; }, save, E, AI }; // handy for tests
 })();

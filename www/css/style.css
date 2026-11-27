@@ -108,9 +108,28 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .marble .blob{transform-box:fill-box;transform-origin:center;animation:blobIdle 3.8s ease-in-out infinite}
 .marble.picked .blob{animation:blobPick .55s ease-in-out infinite}
 .marble.hopping .blob{animation:none}
+.marble.flinch .blob{animation:blobFlinch .38s ease-out}
+.marble.tremble .blob{animation:blobTremble .32s ease-out}
 .marble .hl{fill:rgba(255,255,255,.62)}
 .marble .hl2{fill:rgba(255,255,255,.78)}
 .marble .blob-shade{fill:rgba(0,0,0,.2)}
+.marble .eye{transform-box:fill-box;transform-origin:center}
+.marble .eye-white{fill:#fffef8}
+.marble .eye-pupil{fill:#1a1230}
+.marble .eye-shine{fill:#fff}
+.marble.flinch .eye{animation:squint .36s ease-out}
+@keyframes squint{0%,100%{transform:scale(1,1)}30%{transform:scale(1.15,.18)}65%{transform:scale(1.06,.4)}}
+@keyframes blobFlinch{
+  0%,100%{transform:rotate(0) scale(1)}
+  22%{transform:rotate(-9deg) scale(1.08,.84)}
+  48%{transform:rotate(8deg) scale(.9,1.08)}
+  74%{transform:rotate(-4deg) scale(1.04,.95)}
+}
+@keyframes blobTremble{
+  0%,100%{transform:rotate(0) scale(1)}
+  30%{transform:rotate(5deg) scale(1.05,.95)}
+  60%{transform:rotate(-5deg) scale(.96,1.04)}
+}
 @keyframes blobIdle{
   0%,100%{transform:rotate(-10deg) scale(1.10,.86)}
   28%{transform:rotate(11deg) scale(.86,1.12)}
@@ -148,6 +167,6 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .toast{position:absolute;left:50%;bottom:max(90px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#000c;color:#fff;padding:.6rem 1rem;border-radius:999px;font-size:.9rem;z-index:30;max-width:90%;text-align:center;pointer-events:none}
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
-  .marble .blob,.marble.picked .blob{animation:none!important}
+  .marble .blob,.marble.picked .blob,.marble.flinch .blob,.marble.tremble .blob,.marble.flinch .eye{animation:none!important}
 }
 

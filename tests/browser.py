@@ -20,8 +20,8 @@ def run():
             time.sleep(1.0)
             pg.screenshot(path=f'{SHOTS}/{name}-2-game-start.png')
             # select a legal marble of the human (blue = player 0) and show destinations
-            info = pg.evaluate("""() => { const g=__cc.game, s=g.state, E=__cc.E;
-              for (const c of s.marbles[0]) { const t=E.targets(s.board,c,[]); if (t.length>=2) return {c, t}; } }""")
+            info = pg.evaluate("""() => { const g=__cc.game, s=g.state, E=__cc.E, mask=E.landingMask(s,0);
+              for (const c of s.marbles[0]) { const t=E.targets(s.board,c,[],mask); if (t.length>=2) return {c, t}; } }""")
             pg.evaluate(f"__cc.onCell({info['c']})"); time.sleep(0.3)
             pg.screenshot(path=f'{SHOTS}/{name}-3-selected.png')
             n_t = pg.evaluate("document.querySelectorAll('.tgt').length")
