@@ -119,8 +119,9 @@
     const tri = (tips) => tips.map((t) => { const p = pos(E.TIP_CELL[t]); return p.x + ',' + p.y; }).join(' ');
     const body = el('g', { fill: 'url(#wood)', stroke: 'url(#wood)', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, L.rot);
     el('polygon', { points: tri([1, 3, 5]) }, body); el('polygon', { points: tri([0, 2, 4]) }, body);
-    L.holes = el('g', {}, L.rot); L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
-    L.fx = el('g', {}, L.rot); L.anim = el('g', {}, L.rot); L.hits = el('g', {}, L.rot);
+    L.zones = el('g', {}, L.rot); L.holes = el('g', {}, L.rot); L.zoneLine = el('g', {}, L.rot);
+    L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
+    L.fx = el('g', {}, L.rot); L.marks = el('g', {}, L.rot); L.anim = el('g', {}, L.rot); L.hits = el('g', {}, L.rot);
     for (const k of E.CELLS) {
       const p = pos(k.id);
       el('circle', { cx: p.x, cy: p.y, r: 0.36, class: 'hole', id: 'h' + k.id }, L.holes);
@@ -128,31 +129,85 @@
       h.addEventListener('click', () => onCell(k.id));
     }
   }
-  function paintHomes() {
-    E.CELLS.forEach((k) => { const h = $('h' + k.id); h.removeAttribute('style'); h.setAttribute('class', 'hole'); });
-    G.state.seats.forEach((tip) => {
-      E.HOME[tip].forEach((c) => {
-        const h = $('h' + c), col = COLORS[tip].hex;
-        h.setAttribute('class', 'hole home');
-        h.style.stroke = col; h.style.fill = col + '2e';
-      });
-    });
+  function tipPoints(t, pad) {
+    const raw = E.TIP_CORNERS[t].map(pos);
+    const cx = (raw[0].x + raw[1].x + raw[2].x) / 3, cy = (raw[0].y + raw[1].y + raw[2].y) / 3;
+    return raw.map((p) => {
+      const d = Math.hypot(p.x - cx, p.y - cy) || 1, k = (d + pad) / d;
+      return (cx + (p.x - cx) * k) + ',' + (cy + (p.y - cy) * k);
+    }).join(' ');
   }
-  function marbleEl(tip, x, y) {
+  function addTargetMark(t, col, role) {
+    const ap = pos(E.TIP_CELL[t]), len = Math.hypot(ap.x, ap.y) || 1;
+    const g = el('g', { class: 'tmark' + (role === 'foreign' ? ' foreign' : ''), transform: `translate(${ap.x + (ap.x / len) * 0.88},${ap.y + (ap.y / len) * 0.88})` }, L.marks);
+    if (role === 'foreign') g.style.opacity = 0.55;
+    const inner = el('g', { class: 'tmark-up' }, g);
+    inner.style.transform = `rotate(${-viewAngle}deg)`;
+    el('circle', { r: 0.2, fill: '#15122a', stroke: col, 'stroke-width': 0.06 }, inner);
+    el('circle', { r: 0.08, fill: col }, inner);
+    el('path', { d: 'M0,-0.2 L0,-0.52 L0.36,-0.36 Z', fill: col, stroke: '#fff', 'stroke-width': 0.04, 'stroke-linejoin': 'round' }, inner);
+  }
+  function paintZones() {
+    if (!L.zones) return;
+    L.zones.innerHTML = ''; L.zoneLine.innerHTML = ''; L.marks.innerHTML = '';
+    const s = G.state;
+    const startOf = Array(6).fill(-1), goalOf = Array(6).fill(-1);
+    s.seats.forEach((tip, p) => { startOf[tip] = p; goalOf[(tip + 3) % 6] = p; });
+    const myStart = s.seats[s.turn], myGoal = (myStart + 3) % 6;
+    E.CELLS.forEach((k) => { const h = $('h' + k.id); h.removeAttribute('style'); h.setAttribute('class', 'hole'); });
+    for (let t = 0; t < 6; t++) {
+      const startP = startOf[t], goalP = goalOf[t];
+      const isOff = startP < 0 && goalP < 0;
+      const isMine = t === myStart || t === myGoal;
+      const role = isOff ? 'off' : (isMine ? 'mine' : 'foreign');
+      const fillOwner = startP >= 0 ? startP : goalP;
+      const fillCol = isOff ? '#0c0a18' : COLORS[s.seats[fillOwner]].hex;
+      const fillOp = isOff ? 0.62 : (role === 'foreign' ? (startP >= 0 ? 0.14 : 0.26) : (startP >= 0 ? 0.22 : 0.42));
+      const poly = el('polygon', { points: tipPoints(t, 0.58), class: 'zone-fill ' + role }, L.zones);
+      poly.style.fill = fillCol; poly.style.fillOpacity = fillOp;
+      if (goalP >= 0) {
+        const col = COLORS[s.seats[goalP]].hex;
+        const glow = el('polygon', { points: tipPoints(t, 0.64), class: 'zone-target-glow' }, L.zoneLine);
+        glow.style.stroke = col; if (role === 'foreign') glow.style.opacity = 0.18;
+        const line = el('polygon', { points: tipPoints(t, 0.64), class: 'zone-target ' + role }, L.zoneLine);
+        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.5;
+        addTargetMark(t, col, role);
+      } else if (startP >= 0) {
+        const col = COLORS[s.seats[startP]].hex;
+        const line = el('polygon', { points: tipPoints(t, 0.58), class: 'zone-start ' + role }, L.zoneLine);
+        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.4;
+      }
+      E.HOME[t].forEach((c) => {
+        const h = $('h' + c);
+        if (isOff) { h.setAttribute('class', 'hole off'); return; }
+        const col = COLORS[s.seats[goalP >= 0 ? goalP : startP]].hex;
+        h.setAttribute('class', 'hole home ' + role + (goalP >= 0 ? ' goal' : ' start'));
+        h.style.stroke = col; h.style.fill = col + (goalP >= 0 ? '44' : '26');
+        if (role === 'foreign') h.style.opacity = '0.65';
+      });
+    }
+  }
+  const BLOB_D = 'M0.50,-0.02 C0.56,0.14 0.40,0.38 0.20,0.50 C-0.06,0.62 -0.54,0.34 -0.52,0.02 C-0.50,-0.24 -0.30,-0.52 0.04,-0.50 C0.34,-0.48 0.46,-0.20 0.50,-0.02 Z';
+  function marbleEl(tip, x, y, phase) {
     const g = el('g', { class: 'marble', transform: `translate(${x},${y})`, filter: 'url(#shadow)' });
     const inner = el('g', { class: 'inner' }, g); // counter-rotated so the light always comes from the top-left
     inner.style.transform = `rotate(${-viewAngle}deg)`;
-    el('circle', { r: 0.42, fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.03 }, inner);
-    el('ellipse', { cx: -0.13, cy: -0.16, rx: 0.12, ry: 0.07, class: 'hl', transform: 'rotate(-35 -0.13 -0.16)' }, inner);
+    const blob = el('g', { class: 'blob' }, inner);
+    if (phase != null) blob.style.animationDelay = (-((phase * 17) % 38) / 10) + 's';
+    el('path', { class: 'blob-shape', d: BLOB_D, fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.035 }, blob);
+    el('ellipse', { cx: 0.05, cy: 0.18, rx: 0.22, ry: 0.12, class: 'blob-shade' }, blob);
+    el('ellipse', { cx: -0.14, cy: -0.16, rx: 0.13, ry: 0.08, class: 'hl', transform: 'rotate(-32 -0.14 -0.16)' }, blob);
+    el('ellipse', { cx: -0.04, cy: -0.23, rx: 0.05, ry: 0.03, class: 'hl2' }, blob);
     return g;
   }
   function renderMarbles() {
     L.marbles.innerHTML = '';
     const s = G.state;
-    for (let p = 0; p < s.n; p++) for (const c of s.marbles[p]) {
-      const q = pos(c), g = marbleEl(s.seats[p], q.x, q.y);
-      g.dataset.c = c; L.marbles.appendChild(g);
-    }
+    for (let p = 0; p < s.n; p++) s.marbles[p].forEach((c, i) => {
+      const q = pos(c), g = marbleEl(s.seats[p], q.x, q.y, p * 10 + i + c);
+      g.dataset.c = c; if (c === sel) g.classList.add('picked');
+      L.marbles.appendChild(g);
+    });
   }
   function renderFx() {
     L.fx.innerHTML = ''; L.trail.innerHTML = '';
@@ -164,9 +219,10 @@
       const a = pos(lastMove.path[0]); el('circle', { cx: a.x, cy: a.y, r: 0.4, class: 'lastring', stroke: col }, L.trail);
     }
     if (hintMv) for (const c of [hintMv.from, hintMv.to]) { const q = pos(c); el('circle', { cx: q.x, cy: q.y, r: 0.5, class: 'hintring' }, L.fx); }
+    L.marbles.querySelectorAll('.marble').forEach((g) => g.classList.toggle('picked', +g.dataset.c === sel));
     if (sel !== null) {
       const col = COLORS[s.seats[s.turn]].hex, q = pos(sel);
-      el('circle', { cx: q.x, cy: q.y, r: 0.52, class: 'sel' }, L.fx);
+      el('circle', { cx: q.x, cy: q.y, r: 0.56, class: 'sel' }, L.fx);
       for (const t of targets) {
         const p = pos(t);
         el('circle', { cx: p.x, cy: p.y, r: 0.2, fill: col, class: 'tgt' }, L.fx);
@@ -196,11 +252,13 @@
       viewAngle += ((target - viewAngle + 540) % 360) - 180;
       viewTip = tip;
       L.rot.style.transform = `rotate(${viewAngle}deg)`;
-      svg.querySelectorAll('.marble .inner').forEach((m) => (m.style.transform = `rotate(${-viewAngle}deg)`));
+      const up = `rotate(${-viewAngle}deg)`;
+      svg.querySelectorAll('.marble .inner, .tmark-up').forEach((m) => (m.style.transform = up));
     }
   }
   function updateUI() {
     const s = G.state, b = $('banner');
+    paintZones();
     const col = COLORS[s.seats[s.turn]];
     let txt;
     if (s.winner >= 0) txt = `${pname(s.winner)} wins!`;
@@ -234,7 +292,7 @@
     for (const [f, t] of moves) { const rec = E.applyMove(G.state, f, t); rec.human = isHuman(rec.p); G.hist.push(rec); }
     sel = null; targets = []; hintMv = null; busy = false; lastMove = null; viewTip = -1;
     $('menu').hidden = true; $('game').hidden = false; $('win').hidden = true;
-    buildBoard(); paintHomes();
+    buildBoard(); paintZones();
     // first orientation without animation
     L.rot.style.transition = 'none'; viewAngle = 0; updateView(true); void L.rot.getBoundingClientRect(); L.rot.style.transition = '';
     renderMarbles(); updateUI(); save(); nextTurn();
@@ -268,9 +326,14 @@
     hintMv = null;
     if (sel !== null && targets.includes(c)) { const f = sel; sel = null; targets = []; doMove(f, c); return; }
     if (s.board[c] === s.turn && c !== sel) {
-      sel = c; targets = E.targets(s.board, c, []); sfx.select();
+      sel = c; targets = E.targets(s.board, c, [], E.landingMask(s, s.turn)); sfx.select();
       if (!targets.length) toast('That marble is blocked in right now');
-    } else { sel = null; targets = []; }
+    } else {
+      if (sel !== null && s.board[c] === -1 && E.CELL_TIP[c] >= 0 && !E.canLand(s, s.turn, c)) {
+        toast('You can only land in your start, your target, or the centre');
+      }
+      sel = null; targets = [];
+    }
     renderFx();
   }
 
@@ -279,20 +342,28 @@
     return new Promise((resolve) => {
       const src = L.marbles.querySelector(`[data-c="${path[0]}"]`);
       if (src) src.style.opacity = 0;
-      const p0 = pos(path[0]), g = marbleEl(tip, p0.x, p0.y);
+      const p0 = pos(path[0]), g = marbleEl(tip, p0.x, p0.y, 0);
+      g.classList.add('hopping');
       L.anim.appendChild(g);
       const hop = path.length > 2 || Math.abs(pos(path[1]).x - p0.x) + Math.abs(pos(path[1]).y - p0.y) > 1.2;
       const segDur = hop ? 300 : 230, total = segDur * (path.length - 1), t0 = performance.now();
       let lastSeg = -1;
       const fast = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (fast) { resolve(); L.anim.innerHTML = ''; return; }
+      const squash = (u, isHop) => {
+        if (!isHop) { const k = Math.sin(u * Math.PI); return [1 + 0.08 * k, 1 - 0.06 * k]; }
+        if (u < 0.18) { const k = Math.sin((u / 0.18) * Math.PI); return [1 + 0.30 * k, 1 - 0.24 * k]; }
+        if (u < 0.82) { const k = Math.sin(((u - 0.18) / 0.64) * Math.PI); return [1 - 0.14 * k, 1 + 0.32 * k]; }
+        const k = Math.sin(((u - 0.82) / 0.18) * Math.PI); return [1 + 0.36 * k, 1 - 0.28 * k];
+      };
       (function frame(now) {
         const t = Math.max(0, Math.min(1, (now - t0) / total)), f = t * (path.length - 1), i = Math.min(path.length - 2, Math.floor(f)), u = f - i;
         if (i !== lastSeg) { lastSeg = i; if (hop) sfx.hop(i); }
         const a = pos(path[i]), b = pos(path[i + 1]), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
         const x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e;
         const lift = hop ? Math.sin(u * Math.PI) : 0;
-        g.setAttribute('transform', `translate(${x},${y - lift * 0.35}) scale(${1 + lift * 0.28})`);
+        const [sx, sy] = squash(u, hop);
+        g.setAttribute('transform', `translate(${x},${y - lift * 0.42}) scale(${sx},${sy})`);
         if (t < 1) requestAnimationFrame(frame);
         else { L.anim.innerHTML = ''; sfx.land(); resolve(); }
       })(t0);
@@ -358,6 +429,7 @@
     cancelAI(); save(); $('game').hidden = true; $('win').hidden = true; $('menu').hidden = false; renderMenu();
   }
   $('undoBtn').onclick = undo; $('hintBtn').onclick = hint; $('newBtn').onclick = newGame; $('menuBtn').onclick = toMenu;
+  $('legendInfo').onclick = () => toast('Land only in your start, your target, or the centre. You may hop through a dimmed or another player\'s zone, but you cannot stop there.');
   $('soundBtn').onclick = () => { soundOn = !soundOn; store('cc.sound', soundOn); syncSoundBtn(); sfx.select(); };
   window.addEventListener('keydown', (e) => {
     if (!G || $('game').hidden) return;

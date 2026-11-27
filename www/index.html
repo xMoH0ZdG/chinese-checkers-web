@@ -59,6 +59,7 @@
         <ul>
           <li>Move a marble to an <b>adjacent empty hole</b>, <b>or</b> hop over a neighbouring marble (any colour) into the empty hole behind it. You can keep hopping in a chain, but you can't mix a step and a hop.</li>
           <li>Get all 10 marbles into the triangle <b>directly opposite</b> your start corner to win.</li>
+          <li>You may only <b>finish a move</b> in your start triangle, your target triangle, or the centre. Dimmed corners and other players' zones are off-limits — you can hop through them, but you cannot stop there.</li>
           <li>If an opponent's marble is parked in your target triangle, it counts as filled, so you can't be blocked forever.</li>
           <li>Tap a marble to see where it can go, then tap a highlighted hole.</li>
         </ul>
@@ -75,6 +76,12 @@
     </header>
     <div class="side">
       <div id="banner" class="banner"><span class="dot"></span><span class="txt"></span></div>
+      <div id="legend" class="legend">
+        <span class="lg start"><i></i>Start</span>
+        <span class="lg target"><i></i>Target</span>
+        <span class="lg off"><i></i>Off-limits</span>
+        <button type="button" id="legendInfo" class="lg-info" aria-label="About the coloured zones" title="About the coloured zones">?</button>
+      </div>
       <div id="players" class="players"></div>
       <div class="actions">
         <button id="undoBtn" class="btn">&#8630; Undo</button>
@@ -83,7 +90,7 @@
       </div>
     </div>
     <main class="boardwrap">
-      <svg id="board" viewBox="-7.15 -8.05 14.3 16.1" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Chinese checkers board"></svg>
+      <svg id="board" viewBox="-7.55 -8.5 15.1 17" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Chinese checkers board"></svg>
     </main>
   </section>
 

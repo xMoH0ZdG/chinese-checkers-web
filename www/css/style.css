@@ -58,14 +58,22 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .banner{order:1;display:flex;align-items:center;justify-content:center;gap:.6rem;margin:0 .8rem;padding:.55rem .9rem;border-radius:14px;background:var(--card);border:2px solid var(--line);font-weight:700;font-size:1.05rem;min-height:46px;transition:border-color .25s,box-shadow .25s}
 .banner .dot{width:20px;height:20px;border-radius:50%;flex:none;box-shadow:inset -2px -3px 5px rgba(0,0,0,.35),inset 2px 2px 4px rgba(255,255,255,.45)}
 .banner.think .dot{animation:pulse 1s infinite}
-.boardwrap{order:2;flex:1;min-height:0;padding:0 .2rem;display:flex}
+.legend{order:2;display:flex;align-items:center;justify-content:center;gap:.7rem;flex-wrap:wrap;padding:.05rem .8rem .15rem;font-size:.78rem;font-weight:600;color:var(--mut)}
+.legend .lg{display:inline-flex;align-items:center;gap:.32rem}
+.legend .lg i{display:block;width:15px;height:15px;border-radius:4px;flex:none}
+.legend .lg.start i{background:#c4b5fd3a;border:1.5px solid #c4b5fdaa}
+.legend .lg.target i{background:#e9d5ff70;border:2px dashed #f5e1ff;box-shadow:0 0 7px #c4b5fd99}
+.legend .lg.off i{background:#141022;border:1.5px solid #2a2540}
+.lg-info{width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:.75rem;font-weight:800;cursor:pointer;padding:0;line-height:1}
+.lg-info:hover{background:var(--card2)}
+.boardwrap{order:3;flex:1;min-height:0;padding:0 .2rem;display:flex}
 #board{width:100%;height:100%;display:block;touch-action:manipulation}
-.players{order:3;display:flex;gap:.4rem;justify-content:center;flex-wrap:wrap;padding:0 .6rem}
+.players{order:4;display:flex;gap:.4rem;justify-content:center;flex-wrap:wrap;padding:0 .6rem}
 .pl{display:flex;align-items:center;gap:.4rem;background:var(--card);border:2px solid transparent;border-radius:999px;padding:.25rem .65rem .25rem .3rem;font-size:.82rem;font-weight:600;color:var(--mut);transition:all .2s}
 .pl .d{width:18px;height:18px;border-radius:50%;box-shadow:inset -2px -3px 4px rgba(0,0,0,.35),inset 2px 2px 3px rgba(255,255,255,.4)}
 .pl.on{color:var(--text);border-color:var(--c);background:var(--card2)}
 .pl .cnt{opacity:.85;font-variant-numeric:tabular-nums}
-.actions{order:4;display:flex;gap:.5rem;justify-content:center;padding:0 .8rem .2rem}
+.actions{order:5;display:flex;gap:.5rem;justify-content:center;padding:0 .8rem .2rem}
 .actions .btn{flex:1;max-width:190px;padding:.7rem .4rem;font-size:.95rem}
 
 /* ---------- game layout (desktop / wide) ---------- */
@@ -75,6 +83,7 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
   .boardwrap{grid-column:1;grid-row:2;order:0;padding:0 .5rem}
   .side{display:flex;flex-direction:column;grid-column:2;grid-row:2;gap:1rem;align-self:center;background:rgba(34,28,70,.55);border:1px solid var(--line);border-radius:22px;padding:1.2rem}
   .banner{margin:0;font-size:1.2rem;padding:.8rem 1rem;order:0}
+  .legend{order:0;padding:0;justify-content:flex-start;font-size:.86rem;gap:.85rem}
   .players{flex-direction:column;order:0;padding:0;gap:.45rem}
   .pl{border-radius:14px;padding:.45rem .7rem;font-size:.95rem;width:100%}
   .pl .cnt{margin-left:auto}
@@ -85,10 +94,32 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 
 /* ---------- board svg ---------- */
 .hole{fill:#120e26;stroke:rgba(255,255,255,.07);stroke-width:.04}
-.hole.home{stroke-width:.08}
+.hole.home{stroke-width:.07}
+.hole.home.goal{stroke-width:.09;stroke-dasharray:.08 .07}
+.hole.off{fill:#0a0814;stroke:rgba(255,255,255,.035)}
+.zone-fill{stroke:none;pointer-events:none}
+.zone-start{fill:none;stroke-width:.07;stroke-linejoin:round;pointer-events:none;opacity:.75}
+.zone-target{fill:none;stroke-width:.13;stroke-linejoin:round;stroke-dasharray:.18 .11;pointer-events:none}
+.zone-target-glow{fill:none;stroke-width:.28;stroke-linejoin:round;pointer-events:none;opacity:.45}
+.tmark{pointer-events:none}
+.tmark-up{transform-box:fill-box;transform-origin:center;transition:transform .8s cubic-bezier(.5,0,.2,1)}
 .marble{transition:opacity .15s}
 .marble .inner{transition:transform .8s cubic-bezier(.5,0,.2,1);transform-box:fill-box;transform-origin:center}
-.marble .hl{fill:rgba(255,255,255,.55)}
+.marble .blob{transform-box:fill-box;transform-origin:center;animation:blobIdle 3.8s ease-in-out infinite}
+.marble.picked .blob{animation:blobPick .55s ease-in-out infinite}
+.marble.hopping .blob{animation:none}
+.marble .hl{fill:rgba(255,255,255,.62)}
+.marble .hl2{fill:rgba(255,255,255,.78)}
+.marble .blob-shade{fill:rgba(0,0,0,.2)}
+@keyframes blobIdle{
+  0%,100%{transform:rotate(-10deg) scale(1.10,.86)}
+  28%{transform:rotate(11deg) scale(.86,1.12)}
+  58%{transform:rotate(-5deg) scale(1.12,.88)}
+}
+@keyframes blobPick{
+  0%,100%{transform:rotate(-12deg) scale(1.16,.86) translateY(-0.02px)}
+  50%{transform:rotate(12deg) scale(.86,1.18) translateY(-0.14px)}
+}
 .hit{fill:transparent;cursor:pointer}
 .hit.nopt{cursor:default}
 .sel{fill:none;stroke:#fff;stroke-width:.1;animation:selring 1.1s ease-in-out infinite}
@@ -115,4 +146,8 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .confetti i{position:absolute;top:-20px;width:9px;height:14px;opacity:.9;animation:fall linear forwards}
 @keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 .toast{position:absolute;left:50%;bottom:max(90px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#000c;color:#fff;padding:.6rem 1rem;border-radius:999px;font-size:.9rem;z-index:30;max-width:90%;text-align:center;pointer-events:none}
-@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.01ms!important;transition-duration:.01ms!important}
+  .marble .blob,.marble.picked .blob{animation:none!important}
+}
+

@@ -1,5 +1,5 @@
 /* Simple offline service worker: pre-cache the app shell, serve cache-first, refresh in background. */
-const CACHE = 'cc-v1';
+const CACHE = 'cc-v2';
 const ASSETS = ['./', 'index.html', 'css/style.css', 'js/engine.js', 'js/ai.js', 'js/app.js', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });

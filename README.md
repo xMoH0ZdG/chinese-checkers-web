@@ -6,7 +6,8 @@ Plain HTML + CSS + JS, no build step. The app lives in `www/`, which is also the
 
 - 2, 3, 4 or 6 players. Each seat can be Human or Computer (Easy / Medium / Hard), so you can play against the computer, pass-and-play with a friend, or a mix.
 - Installable PWA (manifest + service worker + icons). On Android Chrome: menu → "Install app" / "Add to Home screen".
-- Tap a marble to see legal moves, then tap a hole. Hops animate. Undo, hint, resume and optional board rotation for passing a phone around.
+- Tap a marble to see legal moves, then tap a hole. Marbles are glossy animated blobs; hops squash and stretch. Undo, hint, resume and optional board rotation for passing a phone around.
+- You may only finish a move in your start triangle, your target triangle, or the centre. Each player's start (faint tint) and target (stronger tint, dashed glow, flag) are marked; dimmed corners are off-limits, though you can hop through them.
 - Rules and the computer player are in `www/js/engine.js` and `www/js/ai.js` (pure logic, also runnable with node).
 
 ## Play locally

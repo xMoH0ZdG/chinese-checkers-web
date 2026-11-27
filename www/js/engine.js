@@ -50,6 +50,16 @@
   const HOME = TIP_TEST.map((f) => CELLS.filter(f).map((c) => c.id));
   const TIP_CELL = HOME.map((ids) => ids.reduce((best, id) => (DIST[id][INDEX.get(key(0, 0, 0))] > DIST[best][INDEX.get(key(0, 0, 0))] ? id : best), ids[0]));
   const IN_TIP = HOME.map((ids) => { const a = new Uint8Array(N); ids.forEach((i) => (a[i] = 1)); return a; });
+  const CELL_TIP = new Int8Array(N).fill(-1);
+  HOME.forEach((ids, t) => ids.forEach((i) => { CELL_TIP[i] = t; }));
+  // Three corners of each tip triangle: apex, then the two base corners (farthest apart among cells 3 steps from the apex).
+  const TIP_CORNERS = HOME.map((ids, t) => {
+    const apex = TIP_CELL[t];
+    const base = ids.filter((i) => DIST[apex][i] === 3);
+    let a = base[0], b = base[1], best = -1;
+    for (const i of base) for (const j of base) if (DIST[i][j] > best) { best = DIST[i][j]; a = i; b = j; }
+    return [apex, a, b];
+  });
   // DIST_TO_TIP[t][cell]: hex distance from cell to the apex of triangle t
   const DIST_TO_TIP = TIP_CELL.map((tc) => DIST[tc]);
 
@@ -72,19 +82,36 @@
   const goalTip = (s, p) => (s.seats[p] + 3) % 6;
   const goalCells = (s, p) => HOME[goalTip(s, p)];
 
+  // A player may only *finish* a move in the centre, their own start triangle, or their own target.
+  // Unused corners and other players' exclusive zones are off-limits. Hop *through* an off-limits
+  // hole is allowed; stopping there is not. In 2- and 6-player games an opponent's start is your
+  // target, so it is legal to land there.
+  function landingMask(s, p) {
+    const allow = new Uint8Array(N);
+    const start = s.seats[p], goal = (start + 3) % 6;
+    for (let i = 0; i < N; i++) {
+      const t = CELL_TIP[i];
+      if (t < 0 || t === start || t === goal) allow[i] = 1;
+    }
+    return allow;
+  }
+  const canLand = (s, p, c) => landingMask(s, p)[c] === 1;
+
   // Destinations for the marble on cell c (steps + hop chains). Returns array of cell ids.
+  // Optional mask (from landingMask) filters where the move may *stop*; hops may still travel through.
   // PARENT holds hop-chain predecessors, valid until the next call.
   const PARENT = new Int16Array(N);
   const SEEN = new Uint8Array(N);
   const STACK = new Int16Array(N);
-  function targets(board, c, out) {
+  function targets(board, c, out, mask) {
     out = out || [];
     out.length = 0;
     SEEN.fill(0);
+    const offer = (cell) => { if ((!mask || mask[cell]) && SEEN[cell] !== 2) { SEEN[cell] = 2; out.push(cell); } };
     // single steps
     for (let d = 0; d < 6; d++) {
       const n = NEIGH[c * 6 + d];
-      if (n >= 0 && board[n] === -1) { SEEN[n] = 2; out.push(n); }
+      if (n >= 0 && board[n] === -1) offer(n);
     }
     // hop chains (the moving marble's start hole counts as empty while it travels)
     const owner = board[c];
@@ -104,7 +131,7 @@
         hopSeen[land] = 1;
         PARENT[land] = cur;
         STACK[sp++] = land;
-        if (SEEN[land] !== 2) out.push(land);
+        offer(land);
       }
     }
     board[c] = owner;
@@ -137,22 +164,21 @@
   }
 
   function allMoves(s, p) {
-    const res = [];
-    const tmp = [];
+    const res = [], tmp = [], mask = landingMask(s, p);
     for (const from of s.marbles[p]) {
-      targets(s.board, from, tmp);
+      targets(s.board, from, tmp, mask);
       for (const to of tmp) res.push({ from, to });
     }
     return res;
   }
   function hasAnyMove(s, p) {
-    const tmp = [];
-    for (const from of s.marbles[p]) { targets(s.board, from, tmp); if (tmp.length) return true; }
+    const tmp = [], mask = landingMask(s, p);
+    for (const from of s.marbles[p]) { targets(s.board, from, tmp, mask); if (tmp.length) return true; }
     return false;
   }
   function isLegal(s, p, from, to) {
     if (s.board[from] !== p || s.board[to] !== -1) return false;
-    return targets(s.board, from).includes(to);
+    return targets(s.board, from, undefined, landingMask(s, p)).includes(to);
   }
 
   // Win rule: all ten holes of the target triangle are filled and at least one of them is the player's own marble.
@@ -206,8 +232,8 @@
   }
 
   return {
-    DIRS, CELLS, INDEX, N, NEIGH, JUMP, DIST, HOME, TIP_CELL, IN_TIP, DIST_TO_TIP, SEATS_BY_COUNT, COLORS,
-    newGame, goalTip, goalCells, targets, pathTo, allMoves, hasAnyMove, isLegal, hasWon, shift,
+    DIRS, CELLS, INDEX, N, NEIGH, JUMP, DIST, HOME, TIP_CELL, TIP_CORNERS, IN_TIP, CELL_TIP, DIST_TO_TIP, SEATS_BY_COUNT, COLORS,
+    newGame, goalTip, goalCells, landingMask, canLand, targets, pathTo, allMoves, hasAnyMove, isLegal, hasWon, shift,
     applyMove, undoMove, advanceTurn, cloneState, inGoalCount,
   };
 });

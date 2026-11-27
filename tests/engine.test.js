@@ -104,4 +104,53 @@ t('player with no legal moves is skipped', () => {
   E.applyMove(s, free, E.allMoves(s, 0).find((m) => m.from === free).to);
   assert.strictEqual(s.turn, 0, 'turn stays with player 0 because player 1 cannot move');
 });
+
+t('2-player: unused side triangles are off-limits; own start, own target and centre are legal', () => {
+  const s = E.newGame(2);
+  assert(E.canLand(s, 0, E.HOME[s.seats[0]][0]), 'own start');
+  assert(E.canLand(s, 0, E.goalCells(s, 0)[0]), 'own target (= opponent start)');
+  assert(E.canLand(s, 0, id(0, 0, 0)), 'centre');
+  // tips 1,2,4,5 are unused in a 2-player game
+  [1, 2, 4, 5].forEach((tip) => {
+    assert(!E.canLand(s, 0, E.HOME[tip][0]), 'unused tip ' + tip);
+    assert(!E.canLand(s, 1, E.HOME[tip][0]));
+  });
+});
+t('3-player: another player\'s start or target is off-limits', () => {
+  const s = E.newGame(3);
+  const otherStart = s.seats[1], otherGoal = E.goalTip(s, 1);
+  assert(!E.canLand(s, 0, E.HOME[otherStart][0]));
+  assert(!E.canLand(s, 0, E.HOME[otherGoal][0]));
+  assert(E.canLand(s, 0, E.HOME[s.seats[0]][0]));
+  assert(E.canLand(s, 0, E.goalCells(s, 0)[0]));
+});
+t('landing mask filters offered destinations, but hops may travel through an off-limits hole', () => {
+  const s = empty();
+  // Place a marble in the centre that can hop into unused tip 1 (x>=5) and out again.
+  // Path: (3,0,-3) over (4,-1,-3) lands (5,-2,-3) which is in tip 1; then over (6,-2,-4) lands (7,-2,-5) still tip 1 —
+  // keep it to one hop in and one hop out: (3,1,-4) over (4,0,-4) -> (5,-1,-4) [tip 1], over (5,0,-5) wait.
+  const from = id(3, 0, -3); // centre (max coord 3)
+  assert.strictEqual(E.CELL_TIP[from], -1);
+  const mid = id(5, -2, -3); // x=5 => tip 1
+  assert.strictEqual(E.CELL_TIP[mid], 1);
+  const over1 = id(4, -1, -3);
+  const over2 = id(6, -3, -3);
+  const out = id(7, -4, -3);
+  assert.strictEqual(E.CELL_TIP[out], 1); // still tip 1 — need an exit back to centre
+  // Alternative: hop in and back out to a centre cell on the other side of mid.
+  // from (3,0,-3) over (4,-1,-3) to (5,-2,-3); then over (4,-2,-2) to (3,-2,-1) centre.
+  const overBack = id(4, -2, -2);
+  const back = id(3, -2, -1);
+  assert.strictEqual(E.CELL_TIP[back], -1);
+  put(s, 0, from); put(s, 1, over1); put(s, 1, overBack);
+  const raw = E.targets(s.board, from, []); // no mask: mid and back both offered
+  assert(raw.includes(mid) && raw.includes(back));
+  const masked = E.targets(s.board, from, [], E.landingMask(s, 0));
+  assert(!masked.includes(mid), 'cannot stop in unused tip');
+  assert(masked.includes(back), 'may hop through unused tip and stop in the centre');
+  assert.deepStrictEqual(E.pathTo(s.board, from, back), [from, mid, back]);
+  assert(E.isLegal(s, 0, from, back));
+  assert(!E.isLegal(s, 0, from, mid));
+});
+
 console.log(`\n${n} engine tests passed`);
