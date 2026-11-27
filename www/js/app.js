@@ -138,9 +138,13 @@
     L.rot = el('g', { id: 'rot' }, svg);
     // star body: two big triangles with rounded joins
     const tri = (tips) => tips.map((t) => { const p = pos(E.TIP_CELL[t]); return p.x + ',' + p.y; }).join(' ');
-    const body = el('g', { fill: 'url(#wood)', stroke: 'url(#wood)', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, L.rot);
+    const body = el('g', { class: 'board-body', fill: 'url(#wood)', stroke: 'url(#wood)', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, L.rot);
     el('polygon', { points: tri([1, 3, 5]) }, body); el('polygon', { points: tri([0, 2, 4]) }, body);
-    L.zones = el('g', {}, L.rot); L.holes = el('g', {}, L.rot); L.zoneLine = el('g', {}, L.rot);
+    const mask = el('mask', { id: 'boardMask', maskUnits: 'userSpaceOnUse' }, defs);
+    el('rect', { x: '-20', y: '-20', width: '40', height: '40', fill: '#000' }, mask);
+    const maskBody = el('g', { fill: '#fff', stroke: '#fff', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, mask);
+    el('polygon', { points: tri([1, 3, 5]) }, maskBody); el('polygon', { points: tri([0, 2, 4]) }, maskBody);
+    L.zones = el('g', { class: 'zones', mask: 'url(#boardMask)' }, L.rot); L.holes = el('g', {}, L.rot); L.zoneLine = el('g', {}, L.rot);
     L.ripples = el('g', { class: 'ripples' }, L.rot); L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
     L.fx = el('g', {}, L.rot); L.marks = el('g', {}, L.rot); L.anim = el('g', {}, L.rot); L.hits = el('g', {}, L.rot);
     for (const k of E.CELLS) {
@@ -157,6 +161,15 @@
       const d = Math.hypot(p.x - cx, p.y - cy) || 1, k = (d + pad) / d;
       return (cx + (p.x - cx) * k) + ',' + (cy + (p.y - cy) * k);
     }).join(' ');
+  }
+  /* Full star-point fan: apex past the rounded tip, base along the neck and slightly widened so the board mask cuts the true outline. */
+  function tipFillPoints(t) {
+    const [apex, b1, b2] = E.TIP_CORNERS[t].map(pos);
+    const len = Math.hypot(apex.x, apex.y) || 1;
+    const ax = apex.x + (apex.x / len) * 1.3, ay = apex.y + (apex.y / len) * 1.3;
+    const nx = b2.x - b1.x, ny = b2.y - b1.y, nl = Math.hypot(nx, ny) || 1;
+    const ex = (nx / nl) * 1.05, ey = (ny / nl) * 1.05;
+    return `${ax},${ay} ${b1.x - ex},${b1.y - ey} ${b2.x + ex},${b2.y + ey}`;
   }
   function addTargetMark(t, col, role) {
     const ap = pos(E.TIP_CELL[t]), len = Math.hypot(ap.x, ap.y) || 1;
@@ -184,18 +197,18 @@
       const fillOwner = startP >= 0 ? startP : goalP;
       const raw = isOff ? '#0c0a18' : COLORS[s.seats[fillOwner]].hex;
       const fillCol = isOff ? raw : shade(raw, -0.25);
-      const fillOp = isOff ? 0.4 : (role === 'foreign' ? 0.07 : (startP >= 0 ? 0.10 : 0.14));
-      const poly = el('polygon', { points: tipPoints(t, 0.58), class: 'zone-fill ' + role }, L.zones);
+      const fillOp = isOff ? 0.35 : (role === 'foreign' ? 0.06 : (startP >= 0 ? 0.09 : 0.12));
+      const poly = el('polygon', { points: tipFillPoints(t), class: 'zone-fill ' + role }, L.zones);
       poly.style.fill = fillCol; poly.style.fillOpacity = fillOp;
       if (goalP >= 0) {
         const col = COLORS[s.seats[goalP]].hex;
-        const line = el('polygon', { points: tipPoints(t, 0.64), class: 'zone-target ' + role }, L.zoneLine);
-        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.32;
+        const line = el('polygon', { points: tipPoints(t, 0.12), class: 'zone-target ' + role }, L.zoneLine);
+        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.3;
         addTargetMark(t, col, role);
       } else if (startP >= 0) {
         const col = COLORS[s.seats[startP]].hex;
-        const line = el('polygon', { points: tipPoints(t, 0.58), class: 'zone-start ' + role }, L.zoneLine);
-        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.22;
+        const line = el('polygon', { points: tipPoints(t, 0.1), class: 'zone-start ' + role }, L.zoneLine);
+        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.2;
       }
       E.HOME[t].forEach((c) => {
         const h = $('h' + c);
@@ -217,7 +230,7 @@
     happy: 'M -0.13,0.09 Q 0,0.22 0.13,0.09',
     worried: 'M -0.10,0.17 Q 0,0.11 0.10,0.17',
     sad: 'M -0.11,0.18 Q 0,0.10 0.11,0.18',
-    determined: 'M -0.08,0.145 L 0.08,0.145',
+    determined: 'M -0.08,0.145 Q 0,0.145 0.08,0.145',
   };
   const tempMood = new Map(); // cell -> { mood, until }
   let pointerBoard = null, lookRaf = 0;
@@ -270,7 +283,7 @@
       const c = +g.dataset.c;
       if (selCell != null && c !== selCell && E.DIST[c][selCell] <= 2) {
         const b = pos(selCell);
-        glanceAt(g, b.x, b.y, 0.03);
+        glanceAt(g, b.x, b.y, 0.038);
       } else if (pointerBoard) {
         const a = pos(c), d = Math.hypot(pointerBoard.x - a.x, pointerBoard.y - a.y);
         if (d > 0.2 && d <= 3.1) glanceAt(g, pointerBoard.x, pointerBoard.y, 0.016);
@@ -324,7 +337,7 @@
         later(() => {
           if (!bored || !g.isConnected) return;
           setFace(g, 'asleep');
-        }, 700);
+        }, 1400);
       }, i * (70 + Math.random() * 110));
     });
     clearTimeout(nudgeTimer);
@@ -354,7 +367,7 @@
     clearTimeout(nudgeTimer);
     eachLive((g) => {
       g.classList.remove('asleep', 'yawn', 'nudge');
-      if (!reduceMotion()) { g.classList.add('blink'); later(() => g.classList.remove('blink'), 180); }
+      if (!reduceMotion()) { g.classList.add('blink'); later(() => g.classList.remove('blink'), 280); }
     });
     applyMoods();
   }
@@ -395,7 +408,7 @@
       if (!g.isConnected) return;
       if (!busyFace(g) && !g.classList.contains('asleep') && !bored) {
         g.classList.add('blink');
-        later(() => g.classList.remove('blink'), 180);
+        later(() => g.classList.remove('blink'), 280);
       }
       scheduleBlink(g);
     }, 2800 + Math.random() * 6000);
@@ -413,11 +426,10 @@
     el('ellipse', { cx: -0.04, cy: -0.23, rx: 0.05, ry: 0.03, class: 'hl2' }, blob);
     const addEye = (cx, cy) => {
       const eg = el('g', { class: 'eye', transform: `translate(${cx},${cy})` }, blob);
-      const lid = el('g', { class: 'lid' }, eg);
-      el('ellipse', { rx: 0.09, ry: 0.11, class: 'eye-white' }, lid);
-      const look = el('g', { class: 'look' }, lid);
-      el('ellipse', { cy: 0.018, rx: 0.04, ry: 0.048, class: 'eye-pupil' }, look);
-      el('ellipse', { cx: -0.014, cy: -0.018, rx: 0.016, ry: 0.014, class: 'eye-shine' }, look);
+      const look = el('g', { class: 'look' }, eg);
+      el('ellipse', { class: 'eye-dot', rx: 0.058, ry: 0.058 }, look);
+      el('path', { class: 'eye-arc', d: 'M -0.075,0.028 Q 0,-0.06 0.075,0.028' }, look);
+      el('path', { class: 'eye-line', d: 'M -0.08,0 L 0.08,0' }, look);
     };
     addEye(-0.13, -0.05); addEye(0.13, -0.05);
     el('path', { class: 'mouth-line', d: MOUTH.rest }, blob);
@@ -598,14 +610,14 @@
         m.dataset.holdGlance = '1';
         setFace(m, 'glare');
         const a = pos(+m.dataset.c), b = pos(hopperEnd);
-        setGlance(m, b.x - a.x, b.y - a.y, 0.032);
+        setGlance(m, b.x - a.x, b.y - a.y, 0.036);
         later(() => {
           if (!m.isConnected) return;
           delete m.dataset.holdGlance;
           applyMoods();
-        }, 1100);
+        }, 2200);
       } else applyMoods();
-    }, 420);
+    }, 2200);
   }
   function trembleAdj(land, jumper) {
     for (let d = 0; d < 6; d++) {
@@ -701,11 +713,11 @@
     lastMove = { p, path };
     busy = false;
     const inGoal = !!E.IN_TIP[E.goalTip(s, p)][to];
-    if (path.length >= 3) setTempMood(to, 'pleased', 2600);
-    if (inGoal) { setTempMood(to, 'celebrate', 1800); sfx.yay(s.seats[p]); }
+    if (path.length >= 3) setTempMood(to, 'pleased', 3000);
+    if (inGoal) { setTempMood(to, 'celebrate', 2800); sfx.yay(s.seats[p]); }
     for (let d = 0; d < 6; d++) {
       const n = E.NEIGH[to * 6 + d];
-      if (n >= 0 && s.board[n] >= 0 && s.board[n] !== p) setTempMood(n, 'worried', 2000);
+      if (n >= 0 && s.board[n] >= 0 && s.board[n] !== p) setTempMood(n, 'worried', 2800);
     }
     renderMarbles(); save(); pokeIdle();
     if (s.winner === -1 && s.turn !== (p + 1) % s.n) {
