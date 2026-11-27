@@ -315,9 +315,17 @@
       const tmp = tempMood.get(c);
       if (tmp && tmp.until < now) tempMood.delete(c);
       if (won) {
-        setFace(g, p === s.winner ? 'dance' : 'sad');
-        const blob = g.querySelector('.blob');
-        if (blob && p === s.winner && !reduceMotion()) blob.style.animationDelay = ((c % 7) * 0.07) + 's';
+        if (p === s.winner) {
+          setFace(g, 'dance');
+          const blob = g.querySelector('.blob');
+          if (blob && !reduceMotion()) {
+            const q = pos(c);
+            blob.style.animationDelay = (Math.abs(q.x) * 0.09 + (q.y + 5) * 0.05).toFixed(2) + 's';
+          }
+        } else {
+          setFace(g, 'sad');
+          g.classList.add('droop');
+        }
         return;
       }
       if (bored) return;
@@ -627,9 +635,15 @@
     twins:'twins',
     excouple:'ex', ex:'ex', 'ex-couple':'ex',
     admirer:'admirer', secretadmirer:'admirer', 'secret-admirer':'admirer',
-    peacemaker:'peacemaker', peace:'peacemaker'
+    peacemaker:'peacemaker', peace:'peacemaker',
+    dancer:'dancer', dance:'dancer',
+    fanclub:'fanclub', fan:'fanclub', fans:'fanclub',
+    worrier:'worrier', worry:'worrier',
+    prankster:'prankster', prank:'prankster',
+    homesick:'homesick', home:'homesick',
+    explorer:'explorer', explore:'explorer'
   };
-  const STORY_IDS = ['lovebirds','rivals','friends','shy','showoff','scaredy','sleepyhead','crush','copycat','gossip','grumpy','hyper','lost','parent','jealous','underdog','daydreamer','hiccups','sneezes','singer','clumsy','twins','ex','admirer','peacemaker'];
+  const STORY_IDS = ['lovebirds','rivals','friends','shy','showoff','scaredy','sleepyhead','crush','copycat','gossip','grumpy','hyper','lost','parent','jealous','underdog','daydreamer','hiccups','sneezes','singer','clumsy','twins','ex','admirer','peacemaker','dancer','fanclub','worrier','prankster','homesick','explorer'];
   let stories = [];
   let storyTimer = 0;
   function aliasStory(t) { return STORY_ALIAS[String(t || '').toLowerCase()] || null; }
@@ -1136,6 +1150,77 @@
         gazeCell(ga, E.DIST[ca][cb] <= E.DIST[ca][cc] ? cb : cc, 0.12);
         if (every(st, 'fl', 2200)) floatFlair(ga, 'sparkle');
       } else clearStoryLook(ga);
+    },
+    dancer(st) {
+      const ga = marbleOf(st.a), ca = cellOf(st.a);
+      if (!ga || ca < 0 || busyFace(ga)) return;
+      const singer = stories.find((x) => x.type === 'singer');
+      let groove = !!document.querySelector('.flair-notes');
+      if (singer) { const cs = cellOf(singer.a); if (cs >= 0 && E.DIST[ca][cs] <= 4) groove = true; }
+      if (groove) {
+        faceIfFree(ga, 'happy');
+        if (!reduceMotion() && every(st, 'g', 2400)) {
+          ga.classList.add('sway'); later(() => ga.classList.remove('sway'), 2000);
+        }
+      }
+    },
+    fanclub(st, reason, ev) {
+      const ca = cellOf(st.a);
+      if (reason !== 'move' || !ev || ev.to !== ca || !ev.path || ev.path.length < 3) return;
+      eachLive((o) => {
+        if (+o.dataset.c === ca) return;
+        if (+o.dataset.p === st.a.p || E.DIST[ca][+o.dataset.c] <= 3) {
+          faceIfFree(o, 'happy');
+          floatFlair(o, 'sparkle');
+        }
+      });
+    },
+    worrier(st) {
+      const ca = cellOf(st.a), ga = marbleOf(st.a);
+      if (ca < 0 || !ga) return;
+      const threats = nearbyOpponents(ca, st.a.p, 2);
+      if (threats.length) {
+        faceIfFree(ga, 'worried');
+        gazeCell(ga, threats[0], 0.12);
+        if (every(st, 'fl', 2000)) floatFlair(ga, 'sweat');
+      } else clearStoryLook(ga);
+    },
+    prankster(st, reason, ev) {
+      const ca = cellOf(st.a), ga = marbleOf(st.a);
+      if (ca < 0 || !ga) return;
+      const foes = nearbyOpponents(ca, st.a.p, 1);
+      const hopped = ev && ev.to === ca && ev.overs && ev.overs.length;
+      if (foes.length || hopped) {
+        ga.classList.add('blep');
+        faceIfFree(ga, 'pleased');
+        if (foes[0]) gazeCell(ga, foes[0], 0.13);
+        if (every(st, 'fl', 1600)) floatFlair(ga, 'sparkle');
+        later(() => ga.classList.remove('blep'), 1200);
+      }
+    },
+    homesick(st) {
+      if (!G) return;
+      const ca = cellOf(st.a), ga = marbleOf(st.a);
+      if (ca < 0 || !ga) return;
+      const home = E.TIP_CELL[G.state.seats[st.a.p]];
+      gazeCell(ga, home, 0.12);
+      const d = E.DIST[ca][home];
+      if (d >= 6) { faceIfFree(ga, 'sad'); if (every(st, 'fl', 3500)) floatFlair(ga, 'tears'); }
+      else if (d <= 2) faceIfFree(ga, 'pleased');
+    },
+    explorer(st) {
+      const ca = cellOf(st.a), ga = marbleOf(st.a);
+      if (ca < 0 || !ga) return;
+      const mid = E.CELLS.find((c) => c.x === 0 && c.y === 0 && c.z === 0);
+      const centre = mid ? mid.id : 61;
+      const d = E.DIST[ca][centre];
+      if (d <= 1) {
+        faceIfFree(ga, 'happy');
+        if (every(st, 'fl', 2200)) floatFlair(ga, 'sparkle');
+      } else {
+        gazeCell(ga, centre, 0.12);
+        faceIfFree(ga, 'eager');
+      }
     }
   };
 
@@ -1458,15 +1543,26 @@
     $('winTitle').textContent = solo ? (isHuman(w) ? 'You win! \u{1F389}' : `${pname(w)} (Computer) wins`) : `${pname(w)} wins! \u{1F389}`;
     $('winText').textContent = `${pname(w)} filled the target triangle in ${Math.ceil(s.plies / s.n)} move${Math.ceil(s.plies / s.n) === 1 ? '' : 's'}.`;
     const cf = $('confetti'); cf.innerHTML = '';
-    if (!solo || isHuman(w)) for (let i = 0; i < 70; i++) {
-      const d = document.createElement('i');
-      d.style.left = Math.random() * 100 + '%'; d.style.background = COLORS[i % 6].hex;
-      d.style.animationDuration = 2.5 + Math.random() * 2.5 + 's'; d.style.animationDelay = Math.random() * 1.2 + 's';
+    if (!solo || isHuman(w)) for (let i = 0; i < 56; i++) {
+      const col = COLORS[i % 6].hex;
+      const d = document.createElement('span');
+      d.className = 'mini-blob';
+      d.style.left = Math.random() * 100 + '%';
+      d.style.animationDuration = (2.2 + Math.random() * 2.3) + 's';
+      d.style.animationDelay = (Math.random() * 0.85) + 's';
+      d.innerHTML = '<svg viewBox="-1 -1 2 2"><circle r="0.86" fill="' + col + '"/><circle cx="-0.28" cy="-0.12" r="0.16" fill="#1a1230"/><circle cx="0.28" cy="-0.12" r="0.16" fill="#1a1230"/><path d="M -0.32,0.28 Q 0,0.55 0.32,0.28" fill="none" stroke="#1a1230" stroke-width="0.1" stroke-linecap="round"/></svg>';
       cf.appendChild(d);
     }
     $('win').hidden = false; sfx.win(); drop('cc.save');
     bored = false; clearTimeout(idleTimer); clearTimeout(nudgeTimer);
     applyMoods();
+    if (!reduceMotion()) {
+      let i = 0;
+      eachLive((g) => {
+        if (+g.dataset.p === w) return;
+        later(() => { if (g.isConnected) { g.classList.add('droop'); setFace(g, 'sad'); floatFlair(g, 'puff'); } }, (i++) * 80);
+      });
+    }
     sfx.yay(s.seats[w]);
   }
   $('winAgain').onclick = () => startGame(G.cfg, []);
@@ -1508,6 +1604,6 @@
     else window.addEventListener('load', start);
   })();
   window.__cc = { get game() { return G; }, startGame, onCell, undo, get busy() { return busy; }, save, E, AI,
-    pokeIdle, forceBored: goBored, wake: wakeUp, applyMoods, get bored() { return bored; }, setTempMood, syncLooks, flashLanding, renderMarbles,
+    pokeIdle, forceBored: goBored, wake: wakeUp, applyMoods, get bored() { return bored; }, setTempMood, syncLooks, flashLanding, renderMarbles, showWin,
     get stories() { return stories; }, tickStories, chooseStories, floatFlair }; // handy for tests
 })();
