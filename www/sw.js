@@ -1,7 +1,7 @@
 /* Network-first for navigations and app files (HTML/JS/CSS/manifest); cache fallback when offline.
    Icons stay cache-first. Old caches are dropped on activate. */
-const CACHE = 'cc-v12';
-const ASSETS = ['./', 'index.html', 'css/style.css?v=12', 'js/engine.js?v=12', 'js/ai.js?v=12', 'js/app.js?v=12', 'manifest.json',
+const CACHE = 'cc-v13';
+const ASSETS = ['./', 'index.html', 'css/style.css?v=13', 'js/engine.js?v=13', 'js/ai.js?v=13', 'js/app.js?v=13', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 
 self.addEventListener('install', (e) => {

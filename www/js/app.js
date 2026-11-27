@@ -144,7 +144,8 @@
     const tri = (tips) => tips.map((t) => { const p = pos(E.TIP_CELL[t]); return p.x + ',' + p.y; }).join(' ');
     const body = el('g', { class: 'board-body', fill: 'url(#wood)', stroke: 'url(#wood)', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, L.rot);
     el('polygon', { points: tri([1, 3, 5]) }, body); el('polygon', { points: tri([0, 2, 4]) }, body);
-    const mask = el('mask', { id: 'boardMask', maskUnits: 'userSpaceOnUse' }, defs);
+    // Mask lives inside #rot so it shares the board rotation (a defs mask was misaligned after updateView).
+    const mask = el('mask', { id: 'boardMask', maskUnits: 'userSpaceOnUse' }, L.rot);
     el('rect', { x: '-20', y: '-20', width: '40', height: '40', fill: '#000' }, mask);
     const maskBody = el('g', { fill: '#fff', stroke: '#fff', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, mask);
     el('polygon', { points: tri([1, 3, 5]) }, maskBody); el('polygon', { points: tri([0, 2, 4]) }, maskBody);
@@ -177,9 +178,19 @@
     const len = Math.hypot(apex.x, apex.y) || 1;
     const ax = apex.x + (apex.x / len) * 1.3, ay = apex.y + (apex.y / len) * 1.3;
     const nx = b2.x - b1.x, ny = b2.y - b1.y, nl = Math.hypot(nx, ny) || 1;
-    const ex = (nx / nl) * 1.05, ey = (ny / nl) * 1.05;
+    // Tiny widen so the mask can catch the rounded shoulder; 1.05 spilled into neighbouring points.
+    const ex = (nx / nl) * 0.16, ey = (ny / nl) * 0.16;
     return `${ax},${ay} ${b1.x - ex},${b1.y - ey} ${b2.x + ex},${b2.y + ey}`;
   }
+  // Per-tip fills balanced to read on the purple board (blue/purple need more chroma + opacity).
+  const ZONE_TINT = [
+    { fill: '#fb7373', start: 0.38, goal: 0.48 },
+    { fill: '#ffe566', start: 0.52, goal: 0.64 },
+    { fill: '#4ade80', start: 0.32, goal: 0.40 },
+    { fill: '#7dd3fc', start: 0.44, goal: 0.54 },
+    { fill: '#f9b4ff', start: 0.50, goal: 0.60 },
+    { fill: '#fdba74', start: 0.32, goal: 0.40 },
+  ];
   function setAttr(node, k, v) { const s = String(v); if (node.getAttribute(k) !== s) node.setAttribute(k, s); }
   function setCss(node, k, v) { if (node.style[k] !== v) node.style[k] = v; }
   function addTargetMark(t, col, existing) {
@@ -209,9 +220,11 @@
     const s = G.state;
     if (!L.zoneFills) {
       L.zoneFills = []; L.zoneLines = []; L.zoneMarks = []; L.zoneBreathes = [];
+      L.zoneOff = el('g', { class: 'zone-off' }, L.zones);
+      L.zoneOn = el('g', { class: 'zone-on' }, L.zones);
       for (let t = 0; t < 6; t++) {
-        L.zoneFills[t] = el('polygon', { points: tipFillPoints(t), class: 'zone-fill' }, L.zones);
-        const wrap = el('g', { class: 'zone-breathe-wrap' }, L.zones);
+        L.zoneFills[t] = el('polygon', { points: tipFillPoints(t), class: 'zone-fill' }, L.zoneOff);
+        const wrap = el('g', { class: 'zone-breathe-wrap' }, L.zoneOn);
         L.zoneBreathes[t] = el('polygon', { points: tipFillPoints(t), class: 'zone-breathe-fill' }, wrap);
         L.zoneLines[t] = el('polygon', { points: tipPoints(t, 0.12), class: 'zone-line' }, L.zoneLine);
         L.zoneMarks[t] = addTargetMark(t, '#000');
@@ -225,9 +238,10 @@
       const isOff = startP < 0 && goalP < 0;
       const kind = isOff ? 'off' : (goalP >= 0 ? 'goal' : 'start');
       const fillOwner = startP >= 0 ? startP : goalP;
-      const raw = isOff ? '#0c0a18' : COLORS[s.seats[fillOwner]].hex;
-      const fillCol = isOff ? raw : shade(raw, -0.25);
-      const fillOp = String(isOff ? 0.42 : (kind === 'start' ? 0.20 : 0.26));
+      const tintTip = isOff ? -1 : s.seats[fillOwner];
+      const zt = (!isOff && ZONE_TINT[tintTip]) || { fill: '#16111f', start: 0.14, goal: 0.14 };
+      const fillCol = zt.fill;
+      const fillOp = String(isOff ? 0.14 : (kind === 'start' ? zt.start : zt.goal));
       const poly = L.zoneFills[t];
       setAttr(poly, 'class', 'zone-fill ' + kind);
       setCss(poly, 'fill', fillCol);
@@ -236,6 +250,8 @@
       setCss(breathe, 'fill', fillCol);
       const on = !isOff && t === myGoal && !reduceMotion();
       breathe.parentNode.classList.toggle('on', on);
+      const bucket = isOff ? L.zoneOff : L.zoneOn;
+      if (poly.parentNode !== bucket) bucket.appendChild(poly);
       const line = L.zoneLines[t], mark = L.zoneMarks[t];
       if (goalP >= 0) {
         const col = COLORS[s.seats[goalP]].hex;
@@ -271,7 +287,7 @@
         const col = COLORS[s.seats[goalP >= 0 ? goalP : startP]].hex;
         setAttr(h, 'class', 'hole-g home ' + (goalP >= 0 ? 'goal' : 'start'));
         if (cup) setCss(cup, 'stroke', col + (goalP >= 0 ? '66' : '44'));
-        if (tint) setCss(tint, 'fill', col + (goalP >= 0 ? '22' : '12'));
+        if (tint) setCss(tint, 'fill', col + (goalP >= 0 ? '3a' : '26'));
       });
     }
   }
@@ -324,9 +340,10 @@
   }
   function marbleByCell(c) { return L.marbles && L.marbles.querySelector(`[data-c="${c}"]`); }
   function eachLive(fn) { if (L.marbles) L.marbles.querySelectorAll('.marble').forEach(fn); }
+  const GLANCE = { def: 0.08, sel: 0.095, near: 0.085, pointer: 0.06 };
   function setGlance(g, dx, dy, amt) {
     const len = Math.hypot(dx, dy);
-    const a = !len ? 0 : (amt == null ? 0.12 : amt);
+    const a = !len ? 0 : (amt == null ? GLANCE.def : amt);
     const key = (!len || !a ? '0' : dx.toFixed(3) + ',' + dy.toFixed(3) + ',' + a) + '@' + viewAngle;
     if (g.dataset.glance === key) return;
     g.dataset.glance = key;
@@ -370,13 +387,13 @@
       if (selCell != null && c === selCell && targets.length) {
         const dest = targets[Math.floor(Date.now() / 1000) % targets.length];
         const b = pos(dest);
-        glanceAt(g, b.x, b.y, 0.15);
+        glanceAt(g, b.x, b.y, GLANCE.sel);
       } else if (selCell != null && c !== selCell && E.DIST[c][selCell] <= 2) {
         const b = pos(selCell);
-        glanceAt(g, b.x, b.y, 0.13);
+        glanceAt(g, b.x, b.y, GLANCE.near);
       } else if (pointerBoard) {
         const a = pos(c), d = Math.hypot(pointerBoard.x - a.x, pointerBoard.y - a.y);
-        if (d > 0.2 && d <= 3.1) glanceAt(g, pointerBoard.x, pointerBoard.y, 0.09);
+        if (d > 0.2 && d <= 3.1) glanceAt(g, pointerBoard.x, pointerBoard.y, GLANCE.pointer);
         else setGlance(g, 0, 0);
       } else setGlance(g, 0, 0);
     });
@@ -997,21 +1014,20 @@
     if (!g || cell < 0 || busyFace(g)) return;
     const a = pos(+g.dataset.c), b = pos(cell);
     g.dataset.storyLook = '1';
-    setGlance(g, b.x - a.x, b.y - a.y, amt || 0.13);
+    setGlance(g, b.x - a.x, b.y - a.y, amt || GLANCE.near);
   }
   function lookAway(g, cell) {
     if (!g || cell < 0 || busyFace(g)) return;
     const a = pos(+g.dataset.c), b = pos(cell);
     g.dataset.storyLook = '1';
-    setGlance(g, a.x - b.x, a.y - b.y, 0.12);
+    setGlance(g, a.x - b.x, a.y - b.y, GLANCE.def);
   }
   function glanceLocal(g, sx, sy, amt) {
     if (!g || busyFace(g)) return;
-    const a = amt || 0.12;
+    const ang = viewAngle * Math.PI / 180, c = Math.cos(ang), s = Math.sin(ang);
+    // sx,sy are already in face space; convert back so setGlance can clamp and stretch.
+    setGlance(g, sx * c + sy * s, -sx * s + sy * c, amt || GLANCE.def);
     g.dataset.storyLook = '1';
-    g.querySelectorAll('.look').forEach((n) => n.setAttribute('transform', `translate(${sx * a},${sy * a})`));
-    const face = g.querySelector('.face');
-    if (face) face.setAttribute('transform', `translate(${sx * a * 0.35},${sy * a * 0.35})`);
   }
   function clearStoryLook(g) { if (g) delete g.dataset.storyLook; }
   function every(st, key, ms) {
@@ -1082,13 +1098,13 @@
           if (ga) ga.classList.add('in-love');
           if (gb) gb.classList.add('in-love');
           if (every(st, 'fl', 1600)) { floatFlair(ga, 'heart'); floatFlair(gb, 'heart'); if (d <= 1) bump(ga, gb); }
-          if (ga) gazeCell(ga, cb, 0.14);
-          if (gb) gazeCell(gb, ca, 0.14);
+          if (ga) gazeCell(ga, cb, GLANCE.sel);
+          if (gb) gazeCell(gb, ca, GLANCE.sel);
           return;
         }
       }
       if (d >= 6) { faceIfFree(ga, 'sad'); faceIfFree(gb, 'sad'); if (every(st, 'far', 4000)) { floatFlair(ga, 'tears'); floatFlair(gb, 'tears'); } }
-      else if (d <= 3) { if (ga) gazeCell(ga, cb, 0.12); if (gb) gazeCell(gb, ca, 0.12); }
+      else if (d <= 3) { if (ga) gazeCell(ga, cb, GLANCE.def); if (gb) gazeCell(gb, ca, GLANCE.def); }
       else { clearStoryLook(ga); clearStoryLook(gb); }
     },
     rivals(st, reason, ev) {
@@ -1105,8 +1121,8 @@
       }
       if (d <= 1 || past) {
         faceIfFree(ga, 'glare'); faceIfFree(gb, 'glare');
-        if (ga) gazeCell(ga, cb, 0.14);
-        if (gb) gazeCell(gb, ca, 0.14);
+        if (ga) gazeCell(ga, cb, GLANCE.sel);
+        if (gb) gazeCell(gb, ca, GLANCE.sel);
         if (every(st, 'fl', 1800)) { floatFlair(ga, 'puff'); floatFlair(gb, 'bang'); }
       } else { clearStoryLook(ga); clearStoryLook(gb); }
     },
@@ -1116,7 +1132,7 @@
       if (E.DIST[ca][cb] <= 1 && (reason === 'move' || reason === 'pulse' || reason === 'tick')) {
         faceIfFree(ga, 'happy'); faceIfFree(gb, 'happy');
         if (every(st, 'hi', 2200)) { bump(ga, gb); floatFlair(ga, 'sparkle'); floatFlair(gb, 'sparkle'); }
-        if (ga) gazeCell(ga, cb, 0.12); if (gb) gazeCell(gb, ca, 0.12);
+        if (ga) gazeCell(ga, cb, GLANCE.def); if (gb) gazeCell(gb, ca, GLANCE.def);
       } else { clearStoryLook(ga); clearStoryLook(gb); }
     },
     shy(st) {
@@ -1148,7 +1164,7 @@
         faceIfFree(ga, 'worried');
         if (!reduceMotion()) { ga.classList.add('tremble'); later(() => ga.classList.remove('tremble'), 400); }
         if (every(st, 'fl', 2000)) floatFlair(ga, 'sweat');
-        gazeCell(ga, threats[0], 0.12);
+        gazeCell(ga, threats[0], GLANCE.def);
         st.wasScared = true;
       } else if (st.wasScared) {
         st.wasScared = false;
@@ -1169,7 +1185,7 @@
     crush(st) {
       const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
       if (ca < 0 || cb < 0 || !ga) return;
-      gazeCell(ga, cb, 0.14);
+      gazeCell(ga, cb, GLANCE.sel);
       faceIfFree(ga, 'pleased');
       if (every(st, 'fl', 4000) && E.DIST[ca][cb] <= 4) floatFlair(ga, 'heart');
       if (gb && gb.dataset.storyLook !== '1') { /* ignore: do not look back */ }
@@ -1187,8 +1203,8 @@
       const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
       if (ca < 0 || cb < 0) return;
       if (E.DIST[ca][cb] <= 2) {
-        if (ga) gazeCell(ga, cb, 0.14);
-        if (gb) gazeCell(gb, ca, 0.14);
+        if (ga) gazeCell(ga, cb, GLANCE.sel);
+        if (gb) gazeCell(gb, ca, GLANCE.sel);
         if (every(st, 'wh', 2800)) { bump(ga, gb); floatFlair(ga, 'question'); floatFlair(gb, 'question'); }
       } else { clearStoryLook(ga); clearStoryLook(gb); }
     },
@@ -1211,7 +1227,7 @@
       if (!ga || busyFace(ga) || bored) return;
       if ((reason === 'pulse' || reason === 'tick') && every(st, 'look', 2800)) {
         const ang = Math.random() * Math.PI * 2;
-        glanceLocal(ga, Math.cos(ang), Math.sin(ang), 0.13);
+        glanceLocal(ga, Math.cos(ang), Math.sin(ang), GLANCE.near);
         faceIfFree(ga, 'worried');
         if (Math.random() < 0.55) floatFlair(ga, 'question');
       }
@@ -1222,7 +1238,7 @@
       const threats = nearbyOpponents(cb, st.b.p, 2);
       if (threats.length) {
         faceIfFree(ga, 'glare');
-        if (ga) gazeCell(ga, threats[0], 0.14);
+        if (ga) gazeCell(ga, threats[0], GLANCE.sel);
         if (every(st, 'fl', 1800)) { floatFlair(ga, 'bang'); if (gb) floatFlair(gb, 'sweat'); }
       } else {
         if (ga) gazeCell(ga, cb, 0.1);
@@ -1236,7 +1252,7 @@
       const watch = E.DIST[ca][cb] <= 4 || E.DIST[ca][cc] <= 4;
       if (mid && watch) {
         faceIfFree(ga, 'sad');
-        gazeCell(ga, E.DIST[ca][cb] <= E.DIST[ca][cc] ? cb : cc, 0.13);
+        gazeCell(ga, E.DIST[ca][cb] <= E.DIST[ca][cc] ? cb : cc, GLANCE.near);
         if (every(st, 'fl', 2600)) floatFlair(ga, 'tears');
       } else clearStoryLook(ga);
     },
@@ -1315,7 +1331,7 @@
       const near = E.DIST[ca][cb] <= 3 || E.DIST[ca][cc] <= 3;
       if (fight && near) {
         faceIfFree(ga, 'worried');
-        gazeCell(ga, E.DIST[ca][cb] <= E.DIST[ca][cc] ? cb : cc, 0.12);
+        gazeCell(ga, E.DIST[ca][cb] <= E.DIST[ca][cc] ? cb : cc, GLANCE.def);
         if (every(st, 'fl', 2200)) floatFlair(ga, 'sparkle');
       } else clearStoryLook(ga);
     },
@@ -1349,7 +1365,7 @@
       const threats = nearbyOpponents(ca, st.a.p, 2);
       if (threats.length) {
         faceIfFree(ga, 'worried');
-        gazeCell(ga, threats[0], 0.12);
+        gazeCell(ga, threats[0], GLANCE.def);
         if (every(st, 'fl', 2000)) floatFlair(ga, 'sweat');
       } else clearStoryLook(ga);
     },
@@ -1361,7 +1377,7 @@
       if (foes.length || hopped) {
         ga.classList.add('blep');
         faceIfFree(ga, 'pleased');
-        if (foes[0]) gazeCell(ga, foes[0], 0.13);
+        if (foes[0]) gazeCell(ga, foes[0], GLANCE.near);
         if (every(st, 'fl', 1600)) floatFlair(ga, 'sparkle');
         later(() => ga.classList.remove('blep'), 1200);
       }
@@ -1371,7 +1387,7 @@
       const ca = cellOf(st.a), ga = marbleOf(st.a);
       if (ca < 0 || !ga) return;
       const home = E.TIP_CELL[G.state.seats[st.a.p]];
-      gazeCell(ga, home, 0.12);
+      gazeCell(ga, home, GLANCE.def);
       const d = E.DIST[ca][home];
       if (d >= 6) { faceIfFree(ga, 'sad'); if (every(st, 'fl', 3500)) floatFlair(ga, 'tears'); }
       else if (d <= 2) faceIfFree(ga, 'pleased');
@@ -1386,7 +1402,7 @@
         faceIfFree(ga, 'happy');
         if (every(st, 'fl', 2200)) floatFlair(ga, 'sparkle');
       } else {
-        gazeCell(ga, centre, 0.12);
+        gazeCell(ga, centre, GLANCE.def);
         faceIfFree(ga, 'eager');
       }
     }
@@ -1439,7 +1455,7 @@
           eachLive((g) => {
             if (+g.dataset.p !== p || busyFace(g)) return;
             const ang = Math.random() * Math.PI * 2;
-            glanceLocal(g, Math.cos(ang), Math.sin(ang), 0.12);
+            glanceLocal(g, Math.cos(ang), Math.sin(ang), GLANCE.def);
             g.dataset.holdGlance = '1';
           });
         };
@@ -1546,7 +1562,7 @@
         m.dataset.holdGlance = '1';
         setFace(m, 'glare');
         const a = pos(+m.dataset.c), b = pos(hopperEnd);
-        setGlance(m, b.x - a.x, b.y - a.y, 0.14);
+        setGlance(m, b.x - a.x, b.y - a.y, GLANCE.sel);
         later(() => {
           if (!m.isConnected) return;
           delete m.dataset.holdGlance;
@@ -1631,7 +1647,7 @@
         const x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e;
         const lift = hop ? Math.sin(u * Math.PI) : 0;
         const [sx, sy] = squash(u, hop);
-        setGlance(g, b.x - a.x, b.y - a.y, 0.13);
+        setGlance(g, b.x - a.x, b.y - a.y, GLANCE.near);
         g.setAttribute('transform', `translate(${x},${y - lift * 0.48}) scale(${sx},${sy})`);
         if (t < 1) requestAnimationFrame(frame);
         else {

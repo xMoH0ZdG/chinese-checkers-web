@@ -94,7 +94,7 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 
 /* ---------- board svg ---------- */
 .hole-g{pointer-events:none}
-.hole{fill:url(#holeCup);fill-opacity:.92;stroke:rgba(210,200,255,.1);stroke-width:.03}
+.hole{fill:url(#holeCup);fill-opacity:.88;stroke:rgba(210,200,255,.1);stroke-width:.03}
 .hole-tint{fill:none;pointer-events:none}
 .hole-rim{fill:none;stroke:rgba(235,228,255,.22);stroke-width:.03;stroke-linecap:round;pointer-events:none}
 .hole-g.off .hole{stroke:rgba(255,255,255,.04);fill-opacity:.85}
@@ -107,8 +107,8 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .zone-breathe-wrap.on{opacity:1}
 .zone-breathe-fill{stroke:none;pointer-events:none;animation:zoneBreathe 3.2s ease-in-out infinite}
 @keyframes zoneBreathe{0%,100%{fill-opacity:.2}50%{fill-opacity:.08}}
-.zone-start{fill:none;stroke-width:.05;stroke-linejoin:round;pointer-events:none;opacity:.32}
-.zone-target{fill:none;stroke-width:.06;stroke-linejoin:round;stroke-dasharray:.18 .2;pointer-events:none;opacity:.62}
+.zone-start{fill:none;stroke-width:.05;stroke-linejoin:round;pointer-events:none;opacity:.5}
+.zone-target{fill:none;stroke-width:.06;stroke-linejoin:round;stroke-dasharray:.18 .2;pointer-events:none;opacity:.78}
 .tmark{pointer-events:none}
 .tmark-up{transform-box:fill-box;transform-origin:center;transition:transform .8s cubic-bezier(.5,0,.2,1)}
 .marble{transition:none}
