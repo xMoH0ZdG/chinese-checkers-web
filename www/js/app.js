@@ -97,7 +97,7 @@
     renderMenu();
   }));
   $('startBtn').onclick = () => { store('cc.settings', cfg); startGame(cfg, []); };
-  $('resumeBtn').onclick = () => { const sv = load('cc.save'); if (sv) startGame(sv.cfg, sv.moves); };
+  $('resumeBtn').onclick = () => { const sv = load('cc.save'); if (sv) startGame(sv.cfg, sv.moves, sv.stories); };
 
   // ---------------- game ----------------
   let G = null;          // game session
@@ -224,14 +224,15 @@
   }
   const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   function later(fn, ms) { return setTimeout(fn, ms); }
-  const MOOD_CLS = ['happy','pleased','worried','determined','glare','sad','asleep','yawn','oi','celebrate','dance','nudge'];
+  const MOOD_CLS = ['happy','pleased','worried','determined','glare','sad','asleep','yawn','oi','celebrate','dance','nudge','in-love','shy','blep','droop','eyeroll'];
   const MOUTH = {
-    rest: 'M -0.07,0.13 Q 0,0.155 0.07,0.13',
-    smile: 'M -0.11,0.11 Q 0,0.20 0.11,0.11',
-    happy: 'M -0.13,0.09 Q 0,0.22 0.13,0.09',
-    worried: 'M -0.10,0.17 Q 0,0.11 0.10,0.17',
-    sad: 'M -0.11,0.18 Q 0,0.10 0.11,0.18',
-    determined: 'M -0.08,0.145 Q 0,0.145 0.08,0.145',
+    rest: 'M -0.08,0.18 Q -0.03,0.20 0,0.185 Q 0.04,0.21 0.08,0.18',
+    smile: 'M -0.13,0.16 Q -0.06,0.23 0,0.18 Q 0.06,0.25 0.13,0.16',
+    happy: 'M -0.15,0.14 Q -0.07,0.26 0,0.18 Q 0.07,0.27 0.15,0.14',
+    cat: 'M -0.13,0.17 Q -0.06,0.26 0,0.17 Q 0.06,0.26 0.13,0.17',
+    worried: 'M -0.11,0.22 Q 0,0.16 0.11,0.22',
+    sad: 'M -0.12,0.23 Q 0,0.15 0.12,0.23',
+    determined: 'M -0.09,0.20 Q 0,0.20 0.09,0.20',
   };
   const tempMood = new Map(); // cell -> { mood, until }
   let pointerBoard = null, lookRaf = 0;
@@ -256,8 +257,9 @@
     if (!g) return;
     clearMoodClasses(g);
     if (mood && mood !== 'rest') g.classList.add(mood);
-    const mouth = ({ happy:'happy', pleased:'smile', celebrate:'happy', worried:'worried', sad:'sad',
-      determined:'determined', glare:'determined', asleep:'rest', yawn:'yawn', oi:'oh', dance:'happy' })[mood] || 'rest';
+    const mouth = ({ happy:'happy', pleased:(g.dataset.cat === '1' ? 'cat' : 'smile'), celebrate:'happy',
+      worried:'worried', sad:'sad', determined:'determined', glare:'determined', asleep:'rest',
+      yawn:'yawn', oi:'oh', dance:'happy', 'in-love':(g.dataset.cat === '1' ? 'cat' : 'happy') })[mood] || 'rest';
     setMouth(g, mouth);
   }
   function marbleByCell(c) { return L.marbles && L.marbles.querySelector(`[data-c="${c}"]`); }
@@ -286,7 +288,7 @@
     if (!G || !L.marbles || bored) return;
     const selCell = sel;
     eachLive((g) => {
-      if (busyFace(g) || g.classList.contains('asleep') || g.dataset.holdGlance === '1') return;
+      if (busyFace(g) || g.classList.contains('asleep') || g.dataset.holdGlance === '1' || g.dataset.storyLook === '1') return;
       const c = +g.dataset.c;
       if (selCell != null && c === selCell && targets.length) {
         const dest = targets[Math.floor(Date.now() / 1000) % targets.length];
@@ -324,6 +326,7 @@
       else setFace(g, 'rest');
     });
     syncLooks();
+    tickStories('tick');
   }
   function setTempMood(cell, mood, ms) {
     tempMood.set(cell, { mood, until: Date.now() + ms });
@@ -427,6 +430,11 @@
       if (!busyFace(g) && !g.classList.contains('asleep') && !bored) {
         g.classList.add('blink');
         later(() => g.classList.remove('blink'), 280);
+        const twin = twinOf(g);
+        if (twin && !busyFace(twin) && !twin.classList.contains('asleep')) {
+          twin.classList.add('blink');
+          later(() => twin.classList.remove('blink'), 280);
+        }
       }
       scheduleBlink(g);
     }, 2800 + Math.random() * 6000);
@@ -441,18 +449,28 @@
     el('ellipse', { cx: -0.14, cy: -0.16, rx: 0.13, ry: 0.08, class: 'hl', transform: 'rotate(-32 -0.14 -0.16)' }, blob);
     el('ellipse', { cx: -0.04, cy: -0.23, rx: 0.05, ry: 0.03, class: 'hl2' }, blob);
     const face = el('g', { class: 'face' }, blob);
-    el('ellipse', { class: 'blush', cx: -0.2, cy: 0.1, rx: 0.08, ry: 0.05 }, face);
-    el('ellipse', { class: 'blush', cx: 0.2, cy: 0.1, rx: 0.08, ry: 0.05 }, face);
-    const addEye = (cx, cy) => {
-      const eg = el('g', { class: 'eye', transform: `translate(${cx},${cy})` }, face);
+    el('ellipse', { class: 'blush', cx: -0.23, cy: 0.15, rx: 0.115, ry: 0.075 }, face);
+    el('ellipse', { class: 'blush', cx: 0.23, cy: 0.15, rx: 0.115, ry: 0.075 }, face);
+    el('path', { class: 'brow left', d: 'M -0.25,-0.08 Q -0.17,-0.12 -0.09,-0.08' }, face);
+    el('path', { class: 'brow right', d: 'M 0.09,-0.08 Q 0.17,-0.12 0.25,-0.08' }, face);
+    let sL = 1, sR = 1;
+    if (Math.random() < 0.34) {
+      sL = 0.78 + Math.random() * 0.2;
+      sR = 1.02 + Math.random() * 0.24;
+      if (Math.random() < 0.5) { const t = sL; sL = sR; sR = t; }
+    }
+    const addEye = (cx, cy, side, sc) => {
+      const eg = el('g', { class: 'eye ' + side, transform: `translate(${cx},${cy}) scale(${sc})` }, face);
       const look = el('g', { class: 'look' }, eg);
-      el('ellipse', { class: 'eye-dot', rx: 0.058, ry: 0.058 }, look);
-      el('path', { class: 'eye-arc', d: 'M -0.075,0.028 Q 0,-0.06 0.075,0.028' }, look);
-      el('path', { class: 'eye-line', d: 'M -0.08,0 L 0.08,0' }, look);
+      el('ellipse', { class: 'eye-dot', rx: 0.074, ry: 0.074 }, look);
+      el('path', { class: 'eye-arc', d: 'M -0.09,0.03 Q 0,-0.07 0.09,0.03' }, look);
+      el('path', { class: 'eye-line', d: 'M -0.095,0 L 0.095,0' }, look);
     };
-    addEye(-0.13, -0.05); addEye(0.13, -0.05);
+    addEye(-0.17, 0.02, 'left', sL); addEye(0.17, 0.02, 'right', sR);
+    if (Math.random() < 0.45) g.dataset.cat = '1';
     el('path', { class: 'mouth-line', d: MOUTH.rest }, face);
-    el('ellipse', { class: 'mouth-open', cx: 0, cy: 0.155, rx: 0.045, ry: 0.05 }, face);
+    el('ellipse', { class: 'mouth-open', cx: 0, cy: 0.20, rx: 0.05, ry: 0.055 }, face);
+    el('path', { class: 'tongue', d: 'M -0.04,0.20 Q 0,0.34 0.04,0.20 Z' }, face);
     if (live !== false) { scheduleJiggle(g); scheduleBlink(g); }
     return g;
   }
@@ -462,6 +480,7 @@
     for (let p = 0; p < s.n; p++) s.marbles[p].forEach((c) => {
       const q = pos(c), g = marbleEl(s.seats[p], q.x, q.y, true);
       g.dataset.c = c; g.dataset.p = p; g.dataset.tip = s.seats[p];
+      tagStoryMarble(g, c, p);
       if (c === sel) g.classList.add('picked');
       L.marbles.appendChild(g);
     });
@@ -547,12 +566,562 @@
     applyMoods();
   }
 
-  function startGame(c, moves) {
+
+  // ---------------- storylines ----------------
+  const STORY_ALIAS = {
+    love:'lovebirds', lovebirds:'lovebirds',
+    rival:'rivals', rivals:'rivals',
+    friends:'friends', bestfriends:'friends', 'best-friends':'friends', bestfriend:'friends',
+    shy:'shy', shyblob:'shy',
+    showoff:'showoff', 'show-off':'showoff', show:'showoff',
+    scaredy:'scaredy', scaredycat:'scaredy', 'scaredy-cat':'scaredy', scared:'scaredy',
+    sleepyhead:'sleepyhead', sleepy:'sleepyhead', sleep:'sleepyhead',
+    crush:'crush',
+    copycat:'copycat', copy:'copycat',
+    gossip:'gossip', gossipers:'gossip',
+    grumpy:'grumpy', elder:'grumpy', grumpyelder:'grumpy',
+    hyper:'hyper', hyperactive:'hyper', bouncer:'hyper',
+    lost:'lost', wanderer:'lost', lostwanderer:'lost',
+    parent:'parent', protective:'parent', protectiveparent:'parent',
+    jealous:'jealous', thirdwheel:'jealous', 'third-wheel':'jealous',
+    underdog:'underdog', comeback:'underdog',
+    bookworm:'daydreamer', daydreamer:'daydreamer', dreamer:'daydreamer',
+    hiccups:'hiccups', hiccup:'hiccups',
+    sneezes:'sneezes', sneeze:'sneezes',
+    singer:'singer', song:'singer',
+    clumsy:'clumsy',
+    twins:'twins',
+    excouple:'ex', ex:'ex', 'ex-couple':'ex',
+    admirer:'admirer', secretadmirer:'admirer', 'secret-admirer':'admirer',
+    peacemaker:'peacemaker', peace:'peacemaker'
+  };
+  const STORY_IDS = ['lovebirds','rivals','friends','shy','showoff','scaredy','sleepyhead','crush','copycat','gossip','grumpy','hyper','lost','parent','jealous','underdog','daydreamer','hiccups','sneezes','singer','clumsy','twins','ex','admirer','peacemaker'];
+  let stories = [];
+  let storyTimer = 0;
+  function aliasStory(t) { return STORY_ALIAS[String(t || '').toLowerCase()] || null; }
+  function storyQuery() {
+    try {
+      const q = new URLSearchParams(location.search).get('story');
+      if (q == null) return null;
+      if (q === '' || q === 'none') return [];
+      if (q === 'all') return STORY_IDS.slice();
+      return q.split(',').map(aliasStory).filter(Boolean);
+    } catch (err) { return null; }
+  }
+  function allRefs(s) {
+    const o = [];
+    for (let p = 0; p < s.n; p++) for (let i = 0; i < s.marbles[p].length; i++) o.push({ p, i });
+    return o;
+  }
+  function sameRef(a, b) { return !!(a && b && a.p === b.p && a.i === b.i); }
+  function usedHas(used, ref) { return used.some((u) => sameRef(u, ref)); }
+  function refCell(s, ref) { return ref && s.marbles[ref.p] ? s.marbles[ref.p][ref.i] : -1; }
+  function cellOf(ref) { return G ? refCell(G.state, ref) : -1; }
+  function distRefs(s, a, b) { const ca = refCell(s, a), cb = refCell(s, b); return (ca >= 0 && cb >= 0) ? E.DIST[ca][cb] : 99; }
+  function pickOne(s, used, pred) {
+    let opts = allRefs(s).filter((r) => !usedHas(used, r) && (!pred || pred(r)));
+    if (!opts.length) opts = allRefs(s).filter((r) => !pred || pred(r));
+    return opts.length ? opts[(Math.random() * opts.length) | 0] : null;
+  }
+  function pickPair(s, used, mode, preferNear) {
+    const refs = allRefs(s), pairs = [];
+    for (let i = 0; i < refs.length; i++) for (let j = i + 1; j < refs.length; j++) {
+      const a = refs[i], b = refs[j];
+      if (usedHas(used, a) || usedHas(used, b)) continue;
+      if (mode === 'same' && a.p !== b.p) continue;
+      if (mode === 'diff' && a.p === b.p) continue;
+      pairs.push([a, b, distRefs(s, a, b)]);
+    }
+    if (!pairs.length) return null;
+    pairs.sort((u, v) => u[2] - v[2]);
+    if (preferNear) {
+      const near = pairs.filter((x) => x[2] <= 2);
+      const pool = near.length ? near : pairs.slice(0, Math.min(8, pairs.length));
+      return pool[(Math.random() * pool.length) | 0];
+    }
+    const i = (Math.random() < 0.3) ? ((Math.random() * Math.min(8, pairs.length)) | 0) : ((Math.random() * pairs.length) | 0);
+    return pairs[i];
+  }
+  function makeStory(s, type, used, preferNear) {
+    const take = (ref) => { if (ref) used.push(ref); return ref; };
+    const pair = (mode) => {
+      const pr = pickPair(s, used, mode, preferNear);
+      if (!pr) return null;
+      take(pr[0]); take(pr[1]);
+      return { type, a: pr[0], b: pr[1] };
+    };
+    const one = () => { const r = pickOne(s, used); if (!r) return null; take(r); return { type, a: r }; };
+    if (type === 'lovebirds' || type === 'friends' || type === 'twins') return pair(type === 'twins' ? 'same' : 'any');
+    if (type === 'rivals' || type === 'ex' || type === 'admirer') return pair('diff');
+    if (type === 'crush' || type === 'copycat' || type === 'gossip') return pair('any');
+    if (type === 'parent') return pair('same');
+    if (type === 'jealous') {
+      const lovers = pair('any');
+      if (!lovers) return null;
+      const third = pickOne(s, used);
+      if (!third) return [Object.assign({}, lovers, { type: 'lovebirds' })];
+      take(third);
+      return [Object.assign({}, lovers, { type: 'lovebirds' }), { type: 'jealous', a: third, b: lovers.a, c: lovers.b }];
+    }
+    if (type === 'peacemaker') {
+      const riv = pickPair(s, used, 'diff', preferNear);
+      if (!riv) return one();
+      take(riv[0]); take(riv[1]);
+      const peace = pickOne(s, used);
+      const out = [{ type: 'rivals', a: riv[0], b: riv[1] }];
+      if (peace) { take(peace); out.push({ type: 'peacemaker', a: peace, b: riv[0], c: riv[1] }); }
+      return out;
+    }
+    return one();
+  }
+  function instantiateStories(s, types, preferNear) {
+    const used = [], out = [];
+    (types || []).forEach((t) => {
+      const inst = makeStory(s, t, used, preferNear);
+      if (!inst) return;
+      (Array.isArray(inst) ? inst : [inst]).forEach((st) => out.push(st));
+    });
+    return out;
+  }
+  function rollStories(s) {
+    const n = (load('cc.storyGames') || 0) + 1;
+    store('cc.storyGames', n);
+    const last = load('cc.storyLast') || [];
+    const order = STORY_IDS.slice();
+    for (let i = order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = order[i]; order[i] = order[j]; order[j] = t; }
+    const types = [];
+    for (const t of order) {
+      if (types.length >= 2) break;
+      const p = last.includes(t) ? 0.07 : 0.2;
+      if (Math.random() < p) types.push(t);
+    }
+    if (!types.length && Math.random() < 0.65) {
+      types.push(order.find((t) => !last.includes(t)) || order[0]);
+    }
+    store('cc.storyLast', types);
+    return instantiateStories(s, types, false);
+  }
+  function chooseStories(s, saved, isNew) {
+    const forced = storyQuery();
+    if (forced) return instantiateStories(s, forced, true);
+    if (!isNew && Array.isArray(saved)) return saved;
+    if (!isNew) return [];
+    return rollStories(s);
+  }
+  function startStoryPulse() {
+    clearTimeout(storyTimer);
+    const pulse = () => {
+      if (!G || $('game').hidden) return;
+      tickStories('pulse');
+      storyTimer = later(pulse, 2200);
+    };
+    storyTimer = later(pulse, 1600);
+  }
+  function marbleOf(ref) { const c = cellOf(ref); return c >= 0 ? marbleByCell(c) : null; }
+  function hasStoryRole(cell, type) {
+    return stories.some((st) => st.type === type && (cellOf(st.a) === cell || (st.b && cellOf(st.b) === cell) || (st.c && cellOf(st.c) === cell)));
+  }
+  function tagStoryMarble(g, c, p) {
+    const roles = [];
+    stories.forEach((st) => {
+      if (cellOf(st.a) === c) roles.push(st.type + '-a');
+      if (st.b && cellOf(st.b) === c) roles.push(st.type + '-b');
+      if (st.c && cellOf(st.c) === c) roles.push(st.type + '-c');
+      if (st.type === 'parent' && st.b && cellOf(st.b) === c) g.classList.add('little');
+    });
+    if (roles.length) g.dataset.story = roles.join(' ');
+  }
+  function twinOf(g) {
+    const st = stories.find((x) => x.type === 'twins');
+    if (!st || !g) return null;
+    const c = +g.dataset.c;
+    if (cellOf(st.a) === c) return marbleOf(st.b);
+    if (cellOf(st.b) === c) return marbleOf(st.a);
+    return null;
+  }
+  function drawFlair(kind) {
+    const g = el('g', { class: 'flair flair-' + kind });
+    if (kind === 'heart') el('path', { d: 'M0,-0.05 C-0.09,-0.15 -0.18,-0.02 0,0.1 C0.18,-0.02 0.09,-0.15 0,-0.05 Z', fill: '#ff5a7a' }, g);
+    else if (kind === 'puff') {
+      el('ellipse', { rx: 0.09, ry: 0.06, fill: '#d8d4e4' }, g);
+      el('ellipse', { cx: 0.06, cy: -0.05, rx: 0.055, ry: 0.045, fill: '#eeeaf6' }, g);
+    } else if (kind === 'sweat') el('path', { d: 'M0,-0.09 Q-0.05,0 0,0.07 Q0.05,0 0,-0.09 Z', fill: '#7ec8ff' }, g);
+    else if (kind === 'tears') {
+      el('path', { d: 'M-0.07,-0.02 Q-0.11,0.06 -0.07,0.1 Q-0.03,0.06 -0.07,-0.02 Z', fill: '#7ec8ff' }, g);
+      el('path', { d: 'M0.07,-0.02 Q0.03,0.06 0.07,0.1 Q0.11,0.06 0.07,-0.02 Z', fill: '#7ec8ff' }, g);
+    } else if (kind === 'sparkle') el('path', { d: 'M0,-0.12 L0.03,-0.03 L0.12,0 L0.03,0.03 L0,0.12 L-0.03,0.03 L-0.12,0 L-0.03,-0.03 Z', fill: '#ffe66d' }, g);
+    else if (kind === 'notes') {
+      el('circle', { cx: -0.05, cy: 0.06, r: 0.035, fill: '#8b7cff' }, g);
+      el('circle', { cx: 0.07, cy: 0.04, r: 0.03, fill: '#8b7cff' }, g);
+      el('path', { d: 'M-0.02,0.06 L-0.02,-0.1 L0.1,-0.07 L0.1,0.04', fill: 'none', stroke: '#8b7cff', 'stroke-width': 0.03 }, g);
+    } else if (kind === 'zzz') {
+      const t = el('text', { 'text-anchor': 'middle', y: 0.04, 'font-size': '0.2', fill: '#c8c0ea', 'font-family': 'system-ui,sans-serif', 'font-weight': '700' }, g);
+      t.textContent = 'zzz';
+    } else if (kind === 'question' || kind === 'bang') {
+      const t = el('text', { 'text-anchor': 'middle', y: 0.06, 'font-size': '0.28', fill: kind === 'bang' ? '#ffe08a' : '#d4c4ff', 'font-family': 'system-ui,sans-serif', 'font-weight': '800' }, g);
+      t.textContent = kind === 'bang' ? '!' : '?';
+    } else {
+      el('path', { d: 'M0,-0.05 C-0.09,-0.15 -0.18,-0.02 0,0.1 C0.18,-0.02 0.09,-0.15 0,-0.05 Z', fill: '#ff5a7a' }, g);
+    }
+    return g;
+  }
+  function floatFlair(g, kind) {
+    if (!g || reduceMotion()) return;
+    const now = Date.now();
+    const key = kind + 'At';
+    if (g[key] && now - g[key] < 1000) return;
+    g[key] = now;
+    const inner = g.querySelector('.inner') || g;
+    const f = drawFlair(kind);
+    f.setAttribute('transform', 'translate(0,-0.5)');
+    inner.appendChild(f);
+    later(() => { if (f.parentNode) f.parentNode.removeChild(f); }, 1200);
+  }
+  function gazeCell(g, cell, amt) {
+    if (!g || cell < 0 || busyFace(g)) return;
+    const a = pos(+g.dataset.c), b = pos(cell);
+    g.dataset.storyLook = '1';
+    setGlance(g, b.x - a.x, b.y - a.y, amt || 0.13);
+  }
+  function lookAway(g, cell) {
+    if (!g || cell < 0 || busyFace(g)) return;
+    const a = pos(+g.dataset.c), b = pos(cell);
+    g.dataset.storyLook = '1';
+    setGlance(g, a.x - b.x, a.y - b.y, 0.12);
+  }
+  function glanceLocal(g, sx, sy, amt) {
+    if (!g || busyFace(g)) return;
+    const a = amt || 0.12;
+    g.dataset.storyLook = '1';
+    g.querySelectorAll('.look').forEach((n) => n.setAttribute('transform', `translate(${sx * a},${sy * a})`));
+    const face = g.querySelector('.face');
+    if (face) face.setAttribute('transform', `translate(${sx * a * 0.35},${sy * a * 0.35})`);
+  }
+  function clearStoryLook(g) { if (g) delete g.dataset.storyLook; }
+  function every(st, key, ms) {
+    const now = Date.now();
+    if (st[key] && now - st[key] < ms) return false;
+    st[key] = now;
+    return true;
+  }
+  function faceIfFree(g, mood) {
+    if (!g || busyFace(g) || g.classList.contains('picked') || bored) return;
+    const tmp = tempMood.get(+g.dataset.c);
+    if (tmp && tmp.until > Date.now() && (tmp.mood === 'celebrate' || tmp.mood === 'oi')) return;
+    setFace(g, mood);
+  }
+  function bump(ga, gb) {
+    if (reduceMotion()) return;
+    [ga, gb].forEach((g) => {
+      if (!g) return;
+      g.classList.remove('nudge'); void g.getBoundingClientRect();
+      g.classList.add('nudge');
+      later(() => g.classList.remove('nudge'), 420);
+    });
+  }
+  function movedRef(ev, ref) { return ev && ev.to != null && ev.to === cellOf(ref); }
+  function involved(ev, ref) {
+    const c = cellOf(ref);
+    if (c < 0 || !ev) return false;
+    if (ev.to === c || ev.from === c || ev.cell === c) return true;
+    if (ev.path && ev.path.includes(c)) return true;
+    if (ev.overs && ev.overs.includes(c)) return true;
+    if (ev.hopperEnd === c) return true;
+    return false;
+  }
+  function hopPast(ev, a, b) {
+    if (!ev) return false;
+    const ca = cellOf(a), cb = cellOf(b);
+    if (ca < 0 || cb < 0) return false;
+    if (ev.overs && (ev.overs.includes(ca) || ev.overs.includes(cb))) return true;
+    if (ev.cell === ca || ev.cell === cb) return true;
+    if (ev.to === ca && E.DIST[ca][cb] <= 1) return true;
+    if (ev.to === cb && E.DIST[ca][cb] <= 1) return true;
+    if (ev.path) {
+      for (const c of ev.path) {
+        if (c === ca && E.DIST[c][cb] <= 1) return true;
+        if (c === cb && E.DIST[c][ca] <= 1) return true;
+      }
+    }
+    return false;
+  }
+  function nearbyOpponents(cell, p, maxD) {
+    const out = [];
+    if (!G || cell < 0) return out;
+    eachLive((g) => {
+      const c = +g.dataset.c;
+      if (+g.dataset.p !== p && E.DIST[cell][c] <= maxD) out.push(c);
+    });
+    return out;
+  }
+
+  const STORY_TICK = {
+    lovebirds(st, reason, ev) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (ca < 0 || cb < 0) return;
+      const d = E.DIST[ca][cb];
+      if (reason === 'move' && hopPast(ev, st.a, st.b) || (d <= 1 && (reason === 'move' || reason === 'pulse' || reason === 'tick'))) {
+        if (d <= 1 || hopPast(ev, st.a, st.b)) {
+          faceIfFree(ga, 'happy'); faceIfFree(gb, 'happy');
+          if (ga) ga.classList.add('in-love');
+          if (gb) gb.classList.add('in-love');
+          if (every(st, 'fl', 1600)) { floatFlair(ga, 'heart'); floatFlair(gb, 'heart'); if (d <= 1) bump(ga, gb); }
+          if (ga) gazeCell(ga, cb, 0.14);
+          if (gb) gazeCell(gb, ca, 0.14);
+          return;
+        }
+      }
+      if (d >= 6) { faceIfFree(ga, 'sad'); faceIfFree(gb, 'sad'); if (every(st, 'far', 4000)) { floatFlair(ga, 'tears'); floatFlair(gb, 'tears'); } }
+      else if (d <= 3) { if (ga) gazeCell(ga, cb, 0.12); if (gb) gazeCell(gb, ca, 0.12); }
+      else { clearStoryLook(ga); clearStoryLook(gb); }
+    },
+    rivals(st, reason, ev) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (ca < 0 || cb < 0) return;
+      const d = E.DIST[ca][cb];
+      const past = hopPast(ev, st.a, st.b);
+      const hopped = ev && ev.overs && (ev.overs.includes(ca) || ev.overs.includes(cb));
+      if (hopped && ev && ev.p != null) {
+        const hopper = ev.to != null ? marbleByCell(ev.to) : (ev.hopperEnd != null ? marbleByCell(ev.hopperEnd) : null);
+        const victim = ev.overs.includes(ca) ? ga : gb;
+        if (hopper) { faceIfFree(hopper, 'glare'); if (every(st, 'smug', 800)) floatFlair(hopper, 'sparkle'); }
+        if (victim) { faceIfFree(victim, 'glare'); if (every(st, 'vic', 800)) floatFlair(victim, 'puff'); }
+      }
+      if (d <= 1 || past) {
+        faceIfFree(ga, 'glare'); faceIfFree(gb, 'glare');
+        if (ga) gazeCell(ga, cb, 0.14);
+        if (gb) gazeCell(gb, ca, 0.14);
+        if (every(st, 'fl', 1800)) { floatFlair(ga, 'puff'); floatFlair(gb, 'bang'); }
+      } else { clearStoryLook(ga); clearStoryLook(gb); }
+    },
+    friends(st, reason, ev) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (ca < 0 || cb < 0) return;
+      if (E.DIST[ca][cb] <= 1 && (reason === 'move' || reason === 'pulse' || reason === 'tick')) {
+        faceIfFree(ga, 'happy'); faceIfFree(gb, 'happy');
+        if (every(st, 'hi', 2200)) { bump(ga, gb); floatFlair(ga, 'sparkle'); floatFlair(gb, 'sparkle'); }
+        if (ga) gazeCell(ga, cb, 0.12); if (gb) gazeCell(gb, ca, 0.12);
+      } else { clearStoryLook(ga); clearStoryLook(gb); }
+    },
+    shy(st) {
+      const ca = cellOf(st.a), ga = marbleOf(st.a);
+      if (ca < 0 || !ga) return;
+      let near = null, best = 99;
+      eachLive((o) => { if (o === ga) return; const d = E.DIST[ca][+o.dataset.c]; if (d <= 2 && d < best) { best = d; near = +o.dataset.c; } });
+      if (near != null) { faceIfFree(ga, 'shy'); lookAway(ga, near); if (every(st, 'fl', 2600)) floatFlair(ga, 'sweat'); }
+      else clearStoryLook(ga);
+    },
+    showoff(st, reason, ev) {
+      const ca = cellOf(st.a), ga = marbleOf(st.a);
+      if (ca < 0) return;
+      if (reason === 'move' && ev && ev.to === ca) {
+        faceIfFree(ga, 'happy');
+        if (ga && !reduceMotion()) { ga.classList.add('celebrate'); later(() => ga.classList.remove('celebrate'), 1800); }
+        if (every(st, 'fl', 800)) floatFlair(ga, 'sparkle');
+        eachLive((o) => {
+          if (o === ga) return;
+          if (E.DIST[ca][+o.dataset.c] <= 2) { glanceLocal(o, 0, -1, 0.11); faceIfFree(o, 'eyeroll'); later(() => clearStoryLook(o), 1400); }
+        });
+      }
+    },
+    scaredy(st) {
+      const ca = cellOf(st.a), ga = marbleOf(st.a);
+      if (ca < 0 || !ga) return;
+      const threats = nearbyOpponents(ca, st.a.p, 2);
+      if (threats.length) {
+        faceIfFree(ga, 'worried');
+        if (!reduceMotion()) { ga.classList.add('tremble'); later(() => ga.classList.remove('tremble'), 400); }
+        if (every(st, 'fl', 2000)) floatFlair(ga, 'sweat');
+        gazeCell(ga, threats[0], 0.12);
+        st.wasScared = true;
+      } else if (st.wasScared) {
+        st.wasScared = false;
+        faceIfFree(ga, 'pleased');
+        if (every(st, 'rel', 1500)) floatFlair(ga, 'sparkle');
+        clearStoryLook(ga);
+      }
+    },
+    sleepyhead(st, reason) {
+      const ga = marbleOf(st.a);
+      if (!ga || busyFace(ga) || ga.classList.contains('picked') || bored) return;
+      if ((reason === 'pulse' || reason === 'tick') && every(st, 'yawn', 7000) && Math.random() < 0.45) {
+        setFace(ga, 'yawn'); floatFlair(ga, 'zzz');
+        later(() => { if (ga.isConnected && !bored) setFace(ga, 'asleep'); }, 900);
+        later(() => { if (ga.isConnected && !bored) { setFace(ga, 'rest'); applyMoods(); } }, 2800);
+      }
+    },
+    crush(st) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (ca < 0 || cb < 0 || !ga) return;
+      gazeCell(ga, cb, 0.14);
+      faceIfFree(ga, 'pleased');
+      if (every(st, 'fl', 4000) && E.DIST[ca][cb] <= 4) floatFlair(ga, 'heart');
+      if (gb && gb.dataset.storyLook !== '1') { /* ignore: do not look back */ }
+    },
+    admirer(st, reason, ev) { STORY_TICK.crush(st, reason, ev); },
+    copycat(st) {
+      const ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (!ga || !gb || busyFace(ga)) return;
+      const mood = MOOD_CLS.find((c) => gb.classList.contains(c) && c !== 'nudge');
+      if (mood) setFace(ga, mood);
+      const t = gb.querySelector('.look') && gb.querySelector('.look').getAttribute('transform');
+      if (t && ga.dataset.storyLook !== '1') ga.querySelectorAll('.look').forEach((n) => n.setAttribute('transform', t));
+    },
+    gossip(st) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (ca < 0 || cb < 0) return;
+      if (E.DIST[ca][cb] <= 2) {
+        if (ga) gazeCell(ga, cb, 0.14);
+        if (gb) gazeCell(gb, ca, 0.14);
+        if (every(st, 'wh', 2800)) { bump(ga, gb); floatFlair(ga, 'question'); floatFlair(gb, 'question'); }
+      } else { clearStoryLook(ga); clearStoryLook(gb); }
+    },
+    grumpy(st, reason, ev) {
+      const ga = marbleOf(st.a);
+      if (!ga) return;
+      faceIfFree(ga, 'glare');
+      if ((reason === 'hopOver' && ev && ev.cell === cellOf(st.a)) || (reason === 'move' && ev && ev.overs && ev.overs.includes(cellOf(st.a)))) {
+        if (every(st, 'fl', 800)) floatFlair(ga, 'puff');
+      }
+    },
+    hyper(st, reason) {
+      const ga = marbleOf(st.a);
+      if (!ga || reduceMotion() || busyFace(ga)) return;
+      ga.classList.add('hyper');
+      if (reason === 'pulse' && every(st, 'fl', 5000)) floatFlair(ga, 'bang');
+    },
+    lost(st, reason) {
+      const ga = marbleOf(st.a);
+      if (!ga || busyFace(ga) || bored) return;
+      if ((reason === 'pulse' || reason === 'tick') && every(st, 'look', 2800)) {
+        const ang = Math.random() * Math.PI * 2;
+        glanceLocal(ga, Math.cos(ang), Math.sin(ang), 0.13);
+        faceIfFree(ga, 'worried');
+        if (Math.random() < 0.55) floatFlair(ga, 'question');
+      }
+    },
+    parent(st) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (ca < 0 || cb < 0) return;
+      const threats = nearbyOpponents(cb, st.b.p, 2);
+      if (threats.length) {
+        faceIfFree(ga, 'glare');
+        if (ga) gazeCell(ga, threats[0], 0.14);
+        if (every(st, 'fl', 1800)) { floatFlair(ga, 'bang'); if (gb) floatFlair(gb, 'sweat'); }
+      } else {
+        if (ga) gazeCell(ga, cb, 0.1);
+        faceIfFree(ga, 'pleased');
+      }
+    },
+    jealous(st) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), cc = cellOf(st.c), ga = marbleOf(st.a);
+      if (ca < 0 || cb < 0 || cc < 0 || !ga) return;
+      const mid = E.DIST[cb][cc] <= 2;
+      const watch = E.DIST[ca][cb] <= 4 || E.DIST[ca][cc] <= 4;
+      if (mid && watch) {
+        faceIfFree(ga, 'sad');
+        gazeCell(ga, E.DIST[ca][cb] <= E.DIST[ca][cc] ? cb : cc, 0.13);
+        if (every(st, 'fl', 2600)) floatFlair(ga, 'tears');
+      } else clearStoryLook(ga);
+    },
+    underdog(st) {
+      if (!G) return;
+      const p = st.a.p, s = G.state;
+      let best = 0;
+      for (let q = 0; q < s.n; q++) if (q !== p) best = Math.max(best, E.inGoalCount(s, q));
+      const ga = marbleOf(st.a);
+      if (E.inGoalCount(s, p) < best) {
+        faceIfFree(ga, 'determined');
+        if (every(st, 'fl', 5000)) floatFlair(ga, 'sparkle');
+      }
+    },
+    daydreamer(st, reason) {
+      const ga = marbleOf(st.a);
+      if (!ga || busyFace(ga) || ga.classList.contains('picked') || bored) return;
+      if ((reason === 'pulse' || reason === 'tick') && every(st, 'd', 5000)) {
+        glanceLocal(ga, 0, -1, 0.1);
+        faceIfFree(ga, 'pleased');
+        floatFlair(ga, Math.random() < 0.5 ? 'sparkle' : 'zzz');
+      }
+    },
+    hiccups(st, reason) {
+      const ga = marbleOf(st.a);
+      if (!ga || busyFace(ga) || reduceMotion()) return;
+      if ((reason === 'pulse' || reason === 'tick') && every(st, 'h', 4000) && Math.random() < 0.5) {
+        ga.classList.remove('hiccup'); void ga.getBoundingClientRect();
+        ga.classList.add('hiccup');
+        later(() => ga.classList.remove('hiccup'), 500);
+        floatFlair(ga, 'bang');
+      }
+    },
+    sneezes(st, reason) {
+      const ga = marbleOf(st.a);
+      if (!ga || busyFace(ga) || reduceMotion()) return;
+      if ((reason === 'pulse' || reason === 'tick') && every(st, 's', 8000) && Math.random() < 0.4) {
+        ga.classList.remove('sneeze'); void ga.getBoundingClientRect();
+        ga.classList.add('sneeze');
+        later(() => ga.classList.remove('sneeze'), 650);
+        floatFlair(ga, 'sweat');
+        const ca = cellOf(st.a);
+        eachLive((o) => { if (o !== ga && E.DIST[ca][+o.dataset.c] <= 1) shudder(+o.dataset.c, 'tremble'); });
+      }
+    },
+    singer(st, reason) {
+      const ga = marbleOf(st.a);
+      if (!ga || busyFace(ga) || bored) return;
+      if ((reason === 'pulse' || reason === 'tick') && every(st, 'n', 4500)) {
+        faceIfFree(ga, 'happy');
+        if (!reduceMotion()) { ga.classList.add('sway'); later(() => ga.classList.remove('sway'), 2000); }
+        floatFlair(ga, 'notes');
+      }
+    },
+    clumsy() { /* landing hook in animate() */ },
+    twins(st) {
+      const ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (!ga || !gb) return;
+      const ta = ga.querySelector('.look') && ga.querySelector('.look').getAttribute('transform');
+      if (ta && !gb.dataset.holdGlance) gb.querySelectorAll('.look').forEach((n) => n.setAttribute('transform', ta));
+    },
+    ex(st) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), ga = marbleOf(st.a), gb = marbleOf(st.b);
+      if (ca < 0 || cb < 0) return;
+      if (E.DIST[ca][cb] <= 1) {
+        if (ga) lookAway(ga, cb);
+        if (gb) lookAway(gb, ca);
+        faceIfFree(ga, 'worried'); faceIfFree(gb, 'worried');
+        if (every(st, 'fl', 2400)) { floatFlair(ga, 'sweat'); floatFlair(gb, 'sweat'); }
+      } else { clearStoryLook(ga); clearStoryLook(gb); }
+    },
+    peacemaker(st) {
+      const ca = cellOf(st.a), cb = cellOf(st.b), cc = cellOf(st.c), ga = marbleOf(st.a);
+      if (ca < 0 || cb < 0 || cc < 0 || !ga) return;
+      const fight = E.DIST[cb][cc] <= 1;
+      const near = E.DIST[ca][cb] <= 3 || E.DIST[ca][cc] <= 3;
+      if (fight && near) {
+        faceIfFree(ga, 'worried');
+        gazeCell(ga, E.DIST[ca][cb] <= E.DIST[ca][cc] ? cb : cc, 0.12);
+        if (every(st, 'fl', 2200)) floatFlair(ga, 'sparkle');
+      } else clearStoryLook(ga);
+    }
+  };
+
+  function tickStories(reason, ev) {
+    if (!G || !stories.length || !L.marbles) return;
+    if (G.state.winner >= 0) return;
+    stories.forEach((st) => {
+      const fn = STORY_TICK[st.type];
+      if (fn) fn(st, reason, ev || {});
+    });
+  }
+
+  function startGame(c, moves, savedStories) {
     cancelAI();
     G = { cfg: JSON.parse(JSON.stringify(c)), state: E.newGame(c.n), hist: [], mem: Array.from({ length: c.n }, () => []) };
-    for (const [f, t] of moves) { const rec = E.applyMove(G.state, f, t); rec.human = isHuman(rec.p); G.hist.push(rec); }
+    for (const [f, t] of (moves || [])) { const rec = E.applyMove(G.state, f, t); rec.human = isHuman(rec.p); G.hist.push(rec); }
     sel = null; targets = []; hintMv = null; busy = false; lastMove = null; viewTip = -1;
     tempMood.clear(); bored = false; pointerBoard = null; clearTimeout(idleTimer); clearTimeout(nudgeTimer); clearTimeout(pickLookTimer);
+    stories = chooseStories(G.state, moves && moves.length ? savedStories : null, !(moves && moves.length));
+    startStoryPulse();
     $('menu').hidden = true; $('game').hidden = false; $('win').hidden = true;
     buildBoard(); paintZones();
     // first orientation without animation
@@ -562,7 +1131,7 @@
   function save() {
     if (!G) return;
     if (G.state.winner !== -1 || !G.hist.length) drop('cc.save');
-    else store('cc.save', { cfg: G.cfg, moves: G.hist.map((h) => [h.from, h.to]) });
+    else store('cc.save', { cfg: G.cfg, moves: G.hist.map((h) => [h.from, h.to]), stories });
   }
   function cancelAI() { clearTimeout(aiTimer); gen++; }
   function nextTurn() {
@@ -623,6 +1192,7 @@
     void m.getBoundingClientRect();
     setFace(m, 'oi');
     sfx.oi(+m.dataset.tip || 0);
+    tickStories('hopOver', { cell, hopperEnd, overs: [cell], to: hopperEnd });
     later(() => {
       if (!m.isConnected) return;
       m.classList.remove('oi');
@@ -711,8 +1281,11 @@
           const end = pos(path[path.length - 1]);
           g.setAttribute('transform', `translate(${end.x},${end.y})`);
           g.classList.remove('hopping');
-          g.classList.add('land-jiggle');
+          const landCell = path[path.length - 1];
+          if (hasStoryRole(landCell, 'clumsy') && !reduceMotion()) g.classList.add('clumsy');
+          else g.classList.add('land-jiggle');
           if (path.length >= 3) setFace(g, 'pleased');
+          if (hasStoryRole(landCell, 'showoff') && !reduceMotion()) { g.classList.add('celebrate'); setFace(g, 'happy'); }
           later(() => { L.anim.innerHTML = ''; resolve(); }, 360);
         }
       })(t0);
@@ -739,7 +1312,11 @@
       const n = E.NEIGH[to * 6 + d];
       if (n >= 0 && s.board[n] >= 0 && s.board[n] !== p) setTempMood(n, 'worried', 2800);
     }
-    renderMarbles(); save(); pokeIdle();
+    renderMarbles();
+    const overs = [];
+    for (let i = 0; i < path.length - 1; i++) { const m = midCell(path[i], path[i + 1]); if (m != null) overs.push(m); }
+    tickStories('move', { from, to, path, p, overs });
+    save(); pokeIdle();
     if (s.winner === -1 && s.turn !== (p + 1) % s.n) {
       const skipped = []; for (let q = (p + 1) % s.n; q !== s.turn; q = (q + 1) % s.n) skipped.push(pname(q));
       if (skipped.length) toast(`${skipped.join(', ')} can't move - skipped`);
@@ -826,7 +1403,7 @@
   if (sessionStorage.getItem('cc.resumeAfterReload') === '1') {
     sessionStorage.removeItem('cc.resumeAfterReload');
     const sv = load('cc.save');
-    if (sv && sv.moves && sv.moves.length) startGame(sv.cfg, sv.moves);
+    if (sv && sv.moves && sv.moves.length) startGame(sv.cfg, sv.moves, sv.stories);
   }
   (function bootSW() {
     if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
@@ -854,5 +1431,6 @@
     else window.addEventListener('load', start);
   })();
   window.__cc = { get game() { return G; }, startGame, onCell, undo, get busy() { return busy; }, save, E, AI,
-    pokeIdle, forceBored: goBored, wake: wakeUp, applyMoods, get bored() { return bored; }, setTempMood, syncLooks, flashLanding, renderMarbles }; // handy for tests
+    pokeIdle, forceBored: goBored, wake: wakeUp, applyMoods, get bored() { return bored; }, setTempMood, syncLooks, flashLanding, renderMarbles,
+    get stories() { return stories; }, tickStories, chooseStories, floatFlair }; // handy for tests
 })();
