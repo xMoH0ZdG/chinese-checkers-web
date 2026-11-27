@@ -277,7 +277,7 @@
   }
   const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   function later(fn, ms) { return setTimeout(fn, ms); }
-  const MOOD_CLS = ['happy','pleased','worried','determined','glare','sad','asleep','yawn','oi','celebrate','dance','nudge','in-love','shy','blep','droop','eyeroll','eager'];
+  const MOOD_CLS = ['happy','pleased','worried','determined','glare','sad','asleep','yawn','oi','celebrate','dance','nudge','in-love','shy','blep','droop','eyeroll','eager','cry','sniffle','sob'];
   const MOUTH = {
     rest: 'M -0.08,0.18 Q -0.03,0.20 0,0.185 Q 0.04,0.21 0.08,0.18',
     smile: 'M -0.13,0.16 Q -0.06,0.23 0,0.18 Q 0.06,0.25 0.13,0.16',
@@ -287,6 +287,7 @@
     sad: 'M -0.12,0.23 Q 0,0.15 0.12,0.23',
     determined: 'M -0.09,0.20 Q 0,0.20 0.09,0.20',
     grin: 'M -0.10,0.175 Q 0,0.22 0.10,0.175',
+    cry: 'M -0.14,0.225 Q -0.08,0.16 -0.02,0.21 Q 0.04,0.15 0.09,0.20 Q 0.12,0.24 0.15,0.22',
   };
   const tempMood = new Map(); // cell -> { mood, until }
   let pointerBoard = null, lookRaf = 0;
@@ -314,7 +315,7 @@
     const want = mood && mood !== 'rest' ? mood : 'rest';
     const mouth = ({ happy:'happy', pleased:(g.dataset.cat === '1' ? 'cat' : 'smile'), celebrate:'happy',
       worried:'worried', sad:'sad', determined:'determined', glare:'determined', asleep:'rest', eager:'grin',
-      yawn:'yawn', oi:'oh', dance:'happy', 'in-love':(g.dataset.cat === '1' ? 'cat' : 'happy') })[mood] || 'rest';
+      yawn:'yawn', oi:'oh', dance:'happy', cry:'cry', 'in-love':(g.dataset.cat === '1' ? 'cat' : 'happy') })[mood] || 'rest';
     if (g.dataset.face === want && g.dataset.mouth === mouth) return;
     clearMoodClasses(g);
     if (want !== 'rest') g.classList.add(want);
@@ -337,16 +338,23 @@
       looks.forEach((n) => { if (n.getAttribute('transform') !== 'translate(0,0)') n.setAttribute('transform', 'translate(0,0)'); });
       stretches.forEach((n) => { if (n.getAttribute('transform') !== restS) n.setAttribute('transform', restS); });
       if (face && face.getAttribute('transform') !== 'translate(0,0)') face.setAttribute('transform', 'translate(0,0)');
+      const mouth = g.querySelector('.mouth');
+      if (mouth && mouth.getAttribute('transform') !== 'translate(0,0)') mouth.setAttribute('transform', 'translate(0,0)');
       return;
     }
     const ang = viewAngle * Math.PI / 180;
     const sx = (dx * Math.cos(ang) - dy * Math.sin(ang)) / len;
     const sy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / len;
-    const tLook = `translate(${sx * a},${sy * a})`;
+    const MAX_DOWN = 0.048;
+    const lx = sx * a, ly = sy * a > MAX_DOWN ? MAX_DOWN : sy * a;
+    const tLook = `translate(${lx},${ly})`;
     const tFace = `translate(${sx * a * 0.4},${sy * a * 0.4})`;
     const tStretch = `rotate(${Math.atan2(sy, sx) * 180 / Math.PI}) scale(1.3,0.85)`;
+    const tMouth = sy > 0.05 ? `translate(0,${(0.05 * sy).toFixed(3)})` : 'translate(0,0)';
     looks.forEach((n) => { if (n.getAttribute('transform') !== tLook) n.setAttribute('transform', tLook); });
     stretches.forEach((n) => { if (n.getAttribute('transform') !== tStretch) n.setAttribute('transform', tStretch); });
+    const mouth = g.querySelector('.mouth');
+    if (mouth && mouth.getAttribute('transform') !== tMouth) mouth.setAttribute('transform', tMouth);
     if (face && face.getAttribute('transform') !== tFace) face.setAttribute('transform', tFace);
   }
   function glanceAt(g, x, y, amt) {
@@ -390,7 +398,7 @@
             const q = pos(c);
             blob.style.animationDelay = (Math.abs(q.x) * 0.09 + (q.y + 5) * 0.05).toFixed(2) + 's';
           }
-        } else {
+        } else if (!g.dataset.crying) {
           setFace(g, 'sad');
           g.classList.add('droop');
         }
@@ -513,7 +521,7 @@
   }
   let fidgetTimer = 0;
   const MAX_BLINK = 2, MAX_FIDGET = 2;
-  const FIDGET_CLS = ['flinch','tremble','asleep','dance','picked','jiggle','blink','wink','stretch','blep','derp','shake','hiccup','sneeze','sway','clumsy','hyper','droop'];
+  const FIDGET_CLS = ['flinch','tremble','asleep','dance','picked','jiggle','blink','wink','stretch','blep','derp','shake','hiccup','sneeze','sway','clumsy','hyper','droop','cry','sniffle','sob'];
   function fidgetBusy(g) {
     if (busyFace(g) || g.dataset.holdGlance === '1') return true;
     for (let i = 0; i < FIDGET_CLS.length; i++) if (g.classList.contains(FIDGET_CLS[i])) return true;
@@ -612,9 +620,10 @@
     };
     addEye(-0.17, 0.02, 'left', sL); addEye(0.17, 0.02, 'right', sR);
     if (Math.random() < 0.45) g.dataset.cat = '1';
-    el('path', { class: 'mouth-line', d: MOUTH.rest }, face);
-    el('ellipse', { class: 'mouth-open', cx: 0, cy: 0.20, rx: 0.05, ry: 0.055 }, face);
-    el('path', { class: 'tongue', d: 'M -0.04,0.20 Q 0,0.34 0.04,0.20 Z' }, face);
+    const mouth = el('g', { class: 'mouth', transform: 'translate(0,0)' }, face);
+    el('path', { class: 'mouth-line', d: MOUTH.rest }, mouth);
+    el('ellipse', { class: 'mouth-open', cx: 0, cy: 0.20, rx: 0.05, ry: 0.055 }, mouth);
+    el('path', { class: 'tongue', d: 'M -0.04,0.20 Q 0,0.34 0.04,0.20 Z' }, mouth);
     return g;
   }
   function renderMarbles() {
@@ -1398,7 +1407,7 @@
     for (const [f, t] of (moves || [])) { const rec = E.applyMove(G.state, f, t); rec.human = isHuman(rec.p); G.hist.push(rec); }
     sel = null; targets = []; hintMv = null; busy = false; lastMove = null; viewTip = -1;
     tempMood.clear(); bored = false; pointerBoard = null; pendingPtr = null;
-    clearTimeout(idleTimer); clearTimeout(nudgeTimer); clearTimeout(pickLookTimer); clearTimeout(fidgetTimer);
+    clearTimeout(idleTimer); clearTimeout(nudgeTimer); clearTimeout(pickLookTimer); clearTimeout(fidgetTimer); stopCrying();
     if (lookRaf) { cancelAnimationFrame(lookRaf); lookRaf = 0; }
     stories = chooseStories(G.state, moves && moves.length ? savedStories : null, !(moves && moves.length));
     startStoryPulse();
@@ -1754,14 +1763,104 @@
     $('win').hidden = false; sfx.win(); drop('cc.save');
     bored = false; clearTimeout(idleTimer); clearTimeout(nudgeTimer);
     applyMoods();
-    if (!reduceMotion()) {
-      let i = 0;
-      eachLive((g) => {
-        if (+g.dataset.p === w) return;
-        later(() => { if (g.isConnected) { g.classList.add('droop'); setFace(g, 'sad'); floatFlair(g, 'puff'); } }, (i++) * 80);
-      });
-    }
+    startLoserCries(w);
     sfx.yay(s.seats[w]);
+  }
+  let cryTimer = 0;
+  const tearPool = [];
+  const MAX_TEARS = 8;
+  function stopCrying() {
+    clearTimeout(cryTimer); cryTimer = 0;
+    tearPool.forEach((t) => { t.busy = false; if (t.slot.parentNode) t.slot.parentNode.removeChild(t.slot); t.el.classList.remove('roll'); });
+    if (L.marbles) eachLive((g) => { delete g.dataset.crying; delete g.dataset.cryKind; g.classList.remove('cry', 'sniffle', 'sob'); });
+  }
+  function getTear() {
+    let t = tearPool.find((x) => !x.busy);
+    if (!t && tearPool.length < MAX_TEARS) {
+      const slot = el('g', { class: 'tear-slot' });
+      const teard = el('path', { class: 'tear', d: 'M0,-0.05 Q-0.032,0.01 0,0.07 Q0.032,0.01 0,-0.05 Z' }, slot);
+      t = { slot, el: teard, busy: false };
+      tearPool.push(t);
+    }
+    return t;
+  }
+  function dropTear(g, side) {
+    if (!g || reduceMotion()) return;
+    const t = getTear();
+    if (!t) return;
+    t.busy = true;
+    const face = g.querySelector('.face') || g.querySelector('.inner') || g;
+    t.slot.setAttribute('transform', `translate(${side < 0 ? -0.17 : 0.17},0.08)`);
+    t.el.classList.remove('roll');
+    face.appendChild(t.slot);
+    void t.el.getBoundingClientRect();
+    t.el.classList.add('roll');
+    later(() => {
+      t.el.classList.remove('roll');
+      if (t.slot.parentNode) t.slot.parentNode.removeChild(t.slot);
+      t.busy = false;
+    }, 950);
+  }
+  function burstCry(g) {
+    if (!g || !g.isConnected || g.dataset.crying !== '1') return;
+    const kind = g.dataset.cryKind || 'sniffle';
+    if (kind === 'droop') {
+      if (Math.random() < 0.28) {
+        g.classList.add('sniffle');
+        later(() => g.classList.remove('sniffle'), 500);
+      }
+      return;
+    }
+    if (kind === 'sniffle') {
+      g.classList.remove('sob');
+      g.classList.add('sniffle');
+      later(() => g.classList.remove('sniffle'), 520);
+      if (Math.random() < 0.75) dropTear(g, Math.random() < 0.5 ? -1 : 1);
+    } else {
+      g.classList.remove('sniffle');
+      g.classList.add('sob');
+      later(() => g.classList.remove('sob'), 760);
+      later(() => dropTear(g, -1), 50 + Math.random() * 80);
+      later(() => dropTear(g, 1), 160 + Math.random() * 180);
+      if (Math.random() < 0.45) later(() => dropTear(g, Math.random() < 0.5 ? -1 : 1), 380 + Math.random() * 120);
+    }
+  }
+  function startLoserCries(winner) {
+    stopCrying();
+    const losers = [];
+    eachLive((g) => { if (+g.dataset.p !== winner) losers.push(g); });
+    if (!losers.length) return;
+    if (reduceMotion()) {
+      losers.forEach((g) => { setFace(g, 'sad'); g.classList.add('droop'); });
+      return;
+    }
+    losers.forEach((g) => {
+      g.dataset.crying = '1';
+      const r = Math.random();
+      const kind = r < 0.28 ? 'droop' : (r < 0.68 ? 'sniffle' : 'sob');
+      g.dataset.cryKind = kind;
+      const delay = Math.random() * 3200;
+      later(() => {
+        if (!g.isConnected || g.dataset.crying !== '1') return;
+        setFace(g, 'cry');
+        g.classList.add('cry', 'droop');
+        burstCry(g);
+      }, delay);
+    });
+    const pulse = () => {
+      if (!G || !G.state || G.state.winner < 0) return;
+      const live = [];
+      eachLive((g) => { if (g.dataset.crying === '1' && !g.classList.contains('sob') && !g.classList.contains('sniffle')) live.push(g); });
+      if (live.length) {
+        const n = 1 + ((Math.random() < 0.35 && live.length > 1) ? 1 : 0);
+        for (let i = 0; i < n; i++) {
+          const g = live.splice((Math.random() * live.length) | 0, 1)[0];
+          if (g) burstCry(g);
+        }
+      }
+      cryTimer = later(pulse, 700 + Math.random() * 1100);
+    };
+    cryTimer = later(pulse, 1400);
   }
   $('winAgain').onclick = () => startGame(G.cfg, []);
   $('winMenu').onclick = () => { $('win').hidden = true; $('game').hidden = true; $('menu').hidden = false; renderMenu(); };
@@ -1802,6 +1901,6 @@
     else window.addEventListener('load', start);
   })();
   window.__cc = { get game() { return G; }, startGame, onCell, undo, get busy() { return busy; }, save, E, AI,
-    pokeIdle, forceBored: goBored, wake: wakeUp, applyMoods, get bored() { return bored; }, setTempMood, syncLooks, flashLanding, renderMarbles, showWin,
+    pokeIdle, forceBored: goBored, wake: wakeUp, applyMoods, get bored() { return bored; }, setTempMood, syncLooks, setGlance, get viewAngle() { return viewAngle; }, flashLanding, renderMarbles, showWin,
     get stories() { return stories; }, tickStories, chooseStories, floatFlair }; // handy for tests
 })();

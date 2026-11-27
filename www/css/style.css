@@ -132,6 +132,7 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .marble .eye-stretch{transform-box:fill-box;transform-origin:center;transition:transform .2s ease-out}
 .marble .face{transform-box:fill-box;transform-origin:center;transition:transform .22s ease-out}
 .marble .look{transition:transform .2s ease-out}
+.marble .mouth{transform-box:fill-box;transform-origin:center;transition:transform .2s ease-out}
 .marble .eye-dot{fill:#1a1230;transform-box:fill-box;transform-origin:center;transition:opacity .4s ease}
 .marble .eye-arc,.marble .eye-line{fill:none;stroke:#1a1230;stroke-width:.042;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .45s ease}
 .marble .blush{fill:#ff8aa0;opacity:.2;transition:opacity .45s ease}
@@ -180,6 +181,19 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .marble.oi .eye-dot{transform:scale(1.2,.28)}
 .marble.yawn .eye-dot{transform:scale(1.18,.4)}
 .marble.sad .eye-dot{transform:scale(1.06,.7)}
+.marble.cry .eye-dot{transform:scale(1.38,.3)}
+.marble.cry .brow{opacity:.85}
+.marble.cry .brow.left{transform:rotate(-16deg) translateY(.01px)}
+.marble.cry .brow.right{transform:rotate(16deg) translateY(.01px)}
+.marble.cry .blush{opacity:.35}
+.marble.sniffle .blob{animation:sniffle .48s ease-in-out}
+.marble.sob .blob{animation:sobShake .72s ease-in-out}
+@keyframes sniffle{0%,100%{transform:scale(1.03,.9) translateY(.05px)}40%{transform:scale(1.07,.84) translateY(.07px)}}
+@keyframes sobShake{0%,100%{transform:scale(1.04,.88) translateY(.05px) rotate(0)}22%{transform:scale(1.08,.82) translateY(.08px) rotate(-5deg)}52%{transform:scale(1.03,.9) translateY(.04px) rotate(4deg)}78%{transform:scale(1.06,.85) translateY(.07px) rotate(-3deg)}}
+.tear-slot{pointer-events:none}
+.tear{fill:#8fd4ff;opacity:0;pointer-events:none;transform-box:fill-box;transform-origin:center}
+.tear.roll{animation:tearRoll .9s ease-in forwards}
+@keyframes tearRoll{0%{opacity:0;transform:translateY(0) scale(.55)}14%{opacity:.95}100%{opacity:0;transform:translateY(240%) scale(.8)}}
 .marble.asleep .eye-dot{opacity:0}
 .marble.asleep .eye-line{opacity:1}
 .marble.happy .eye-dot,.marble.pleased .eye-dot,.marble.celebrate .eye-dot,.marble.dance .eye-dot{opacity:0}
@@ -271,6 +285,6 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
   .hole-glow,.hole-ripple,.hole-ring,.hole-trail,.zone-breathe-fill,.tgt,.tgtring,.flair,
   .marble.picked .blob,.marble.sway .blob,.marble.clumsy .blob,.marble.hiccup .blob,
   .marble.sneeze .blob,.marble.hyper .blob,.marble.stretch .blob,.marble.shake .blob,
-  .marble.blink .eye-dot,.marble.flinch .eye-dot,.marble.wink .eye.right .eye-dot{animation:none!important}
+  .marble.blink .eye-dot,.marble.flinch .eye-dot,.marble.wink .eye.right .eye-dot,.tear.roll,.marble.sniffle .blob,.marble.sob .blob{animation:none!important}
 }
 
