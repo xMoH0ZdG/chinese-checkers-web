@@ -164,6 +164,10 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .marble .mouth-line{fill:none;stroke:#1a1230;stroke-width:.032;stroke-linecap:round;stroke-linejoin:round;transition:opacity .4s ease,d .5s ease}
 .marble .mouth-open{fill:#1a1230;opacity:0;transition:opacity .4s ease}
 .marble.happy .blush,.marble.pleased .blush,.marble.celebrate .blush,.marble.dance .blush{opacity:.62}
+.marble.eager .eye-dot{transform:scale(1.05,1.05)}
+.marble.eager-brow .brow{opacity:.5}
+.marble.eager-brow .brow.left{transform:rotate(-10deg) translateY(-.015px)}
+.marble.eager-brow .brow.right{transform:rotate(10deg) translateY(-.015px)}
 .marble.determined .eye-dot{transform:scale(1.22,.36)}
 .marble.glare .eye-dot{transform:scale(1.28,.26)}
 .marble.worried .eye-dot{transform:scale(.82,1.52)}
@@ -217,6 +221,9 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 }
 .hole-glow,.hole-ripple,.hole-ring{pointer-events:none}
 .hole-glow{stroke-width:.08;animation:holeGlow .85s ease-out forwards}
+.hole-trail{stroke-width:.07;animation:holeGlow 1.35s ease-out forwards}
+.hole-glow.chain{stroke-width:.11;animation:holeGlow 1.05s ease-out forwards}
+.hole-ring.chain{animation:holeRing 1.05s ease-out forwards}
 .hole-ripple{stroke-width:.05;animation:holeRipple .7s ease-out forwards}
 .hole-ring{fill:none;stroke-width:.07;transform-box:fill-box;transform-origin:center;animation:holeRing .85s ease-out forwards}
 @keyframes holeGlow{0%{fill-opacity:.42;stroke-opacity:.75}100%{fill-opacity:0;stroke-opacity:0}}
@@ -253,7 +260,7 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
   .marble .blob,.marble.jiggle .blob,.marble.land-jiggle .blob,.marble.flinch .blob,.marble.tremble .blob,
   .marble.asleep .blob,.marble.celebrate .blob,.marble.dance .blob,.marble.nudge .blob,.marble.oi .blob,
-  .hole-glow,.hole-ripple,.hole-ring,.zone-fill.zone-breathe,.tgt,.tgtring,.flair,
+  .hole-glow,.hole-ripple,.hole-ring,.hole-trail,.zone-fill.zone-breathe,.tgt,.tgtring,.flair,
   .marble.picked .blob,.marble.sway .blob,.marble.clumsy .blob,.marble.hiccup .blob,
   .marble.sneeze .blob,.marble.hyper .blob,.marble.stretch .blob,.marble.shake .blob,
   .marble.blink .eye-dot,.marble.flinch .eye-dot,.marble.wink .eye.right .eye-dot{animation:none!important}

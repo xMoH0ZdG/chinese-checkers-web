@@ -224,7 +224,7 @@
   }
   const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   function later(fn, ms) { return setTimeout(fn, ms); }
-  const MOOD_CLS = ['happy','pleased','worried','determined','glare','sad','asleep','yawn','oi','celebrate','dance','nudge','in-love','shy','blep','droop','eyeroll'];
+  const MOOD_CLS = ['happy','pleased','worried','determined','glare','sad','asleep','yawn','oi','celebrate','dance','nudge','in-love','shy','blep','droop','eyeroll','eager'];
   const MOUTH = {
     rest: 'M -0.08,0.18 Q -0.03,0.20 0,0.185 Q 0.04,0.21 0.08,0.18',
     smile: 'M -0.13,0.16 Q -0.06,0.23 0,0.18 Q 0.06,0.25 0.13,0.16',
@@ -233,6 +233,7 @@
     worried: 'M -0.11,0.22 Q 0,0.16 0.11,0.22',
     sad: 'M -0.12,0.23 Q 0,0.15 0.12,0.23',
     determined: 'M -0.09,0.20 Q 0,0.20 0.09,0.20',
+    grin: 'M -0.10,0.175 Q 0,0.22 0.10,0.175',
   };
   const tempMood = new Map(); // cell -> { mood, until }
   let pointerBoard = null, lookRaf = 0;
@@ -240,7 +241,7 @@
   function busyFace(g) {
     return !g || !g.isConnected || g.classList.contains('hopping') || g.style.opacity === '0';
   }
-  function clearMoodClasses(g) { MOOD_CLS.forEach((c) => g.classList.remove(c)); }
+  function clearMoodClasses(g) { MOOD_CLS.forEach((c) => g.classList.remove(c)); g.classList.remove('eager-brow'); }
   function setMouth(g, kind) {
     const line = g.querySelector('.mouth-line'), open = g.querySelector('.mouth-open');
     if (!line) return;
@@ -258,7 +259,7 @@
     clearMoodClasses(g);
     if (mood && mood !== 'rest') g.classList.add(mood);
     const mouth = ({ happy:'happy', pleased:(g.dataset.cat === '1' ? 'cat' : 'smile'), celebrate:'happy',
-      worried:'worried', sad:'sad', determined:'determined', glare:'determined', asleep:'rest',
+      worried:'worried', sad:'sad', determined:'determined', glare:'determined', asleep:'rest', eager:'grin',
       yawn:'yawn', oi:'oh', dance:'happy', 'in-love':(g.dataset.cat === '1' ? 'cat' : 'happy') })[mood] || 'rest';
     setMouth(g, mouth);
   }
@@ -322,7 +323,12 @@
       if (bored) return;
       const live = tempMood.get(c);
       if (live) { setFace(g, live.mood); return; }
-      if (p === s.turn && s.winner === -1) setFace(g, 'determined');
+      if (p === s.turn && s.winner === -1) {
+        const v = c % 4;
+        if (v === 0 || v === 2) setFace(g, 'eager');
+        else setFace(g, 'rest');
+        if (v === 0 || v === 3) g.classList.add('eager-brow');
+      }
       else setFace(g, 'rest');
     });
     syncLooks();
@@ -419,9 +425,37 @@
       if (busyFace(g) || g.classList.contains('flinch') || g.classList.contains('tremble') || g.classList.contains('asleep') || g.classList.contains('dance') || g.classList.contains('picked') || bored) {
         scheduleJiggle(g); return;
       }
-      g.classList.add('jiggle');
-      later(() => { g.classList.remove('jiggle'); scheduleJiggle(g); }, 620);
-    }, 6000 + Math.random() * 9000);
+      const r = Math.random();
+      const done = (ms, fn) => later(() => { if (fn) fn(); if (g.isConnected) scheduleJiggle(g); }, ms);
+      if (r < 0.26) {
+        g.classList.add('jiggle');
+        later(() => g.classList.remove('jiggle'), 620);
+        done(700);
+      } else if (r < 0.42) {
+        g.classList.add('blep');
+        done(1400, () => g.classList.remove('blep'));
+      } else if (r < 0.54) {
+        g.classList.add('derp');
+        g.dataset.holdGlance = '1';
+        const Leye = g.querySelector('.eye.left .look'), Reye = g.querySelector('.eye.right .look');
+        if (Leye) Leye.setAttribute('transform', 'translate(0.12,0.04)');
+        if (Reye) Reye.setAttribute('transform', 'translate(-0.12,0.04)');
+        done(1100, () => { g.classList.remove('derp'); delete g.dataset.holdGlance; setGlance(g, 0, 0); });
+      } else if (r < 0.66) {
+        g.classList.add('wink');
+        later(() => g.classList.remove('wink'), 360);
+        done(420);
+      } else if (r < 0.80) {
+        g.classList.add('stretch');
+        later(() => g.classList.remove('stretch'), 850);
+        done(900);
+      } else {
+        g.dataset.holdGlance = '1';
+        setGlance(g, 0, 0);
+        setFace(g, 'eager');
+        done(1400, () => { delete g.dataset.holdGlance; applyMoods(); });
+      }
+    }, 5000 + Math.random() * 9000);
   }
   function scheduleBlink(g) {
     if (reduceMotion()) return;
@@ -1142,9 +1176,26 @@
     if (!isHuman(s.turn)) {
       const my = ++gen;
       const delay = humanCount() === 0 ? 350 : 520;
+      const p = s.turn;
+      if (!reduceMotion()) {
+        const dart = () => {
+          if (my !== gen) return;
+          eachLive((g) => {
+            if (+g.dataset.p !== p || busyFace(g)) return;
+            const ang = Math.random() * Math.PI * 2;
+            glanceLocal(g, Math.cos(ang), Math.sin(ang), 0.12);
+            g.dataset.holdGlance = '1';
+          });
+        };
+        dart();
+        later(dart, Math.min(180, delay * 0.45));
+        later(() => {
+          if (my !== gen) return;
+          eachLive((g) => { if (+g.dataset.p === p) delete g.dataset.holdGlance; });
+        }, Math.max(0, delay - 30));
+      }
       aiTimer = setTimeout(() => {
         if (my !== gen) return;
-        const p = s.turn;
         const mv = AI.chooseMove(s, G.cfg.seats[p].level, G.mem[p]);
         if (!mv) { E.advanceTurn(s); nextTurn(); return; }
         doMove(mv.from, mv.to);
@@ -1152,6 +1203,20 @@
     }
   }
 
+  function droopBlob(cell) {
+    const m = marbleByCell(cell);
+    if (!m || reduceMotion()) return;
+    m.classList.add('droop');
+    setFace(m, 'droop');
+    later(() => { if (m.isConnected) { m.classList.remove('droop'); applyMoods(); } }, 900);
+  }
+  function shakeHead(cell) {
+    const m = marbleByCell(cell);
+    if (!m || reduceMotion()) return;
+    m.classList.remove('shake'); void m.getBoundingClientRect();
+    m.classList.add('shake');
+    later(() => m.classList.remove('shake'), 500);
+  }
   function onCell(c) {
     pokeIdle();
     if (!canAct()) return;
@@ -1160,10 +1225,13 @@
     if (sel !== null && targets.includes(c)) { const f = sel; sel = null; targets = []; doMove(f, c); return; }
     if (s.board[c] === s.turn && c !== sel) {
       sel = c; targets = E.targets(s.board, c, [], E.landingMask(s, s.turn)); sfx.select();
-      if (!targets.length) toast('That marble is blocked in right now');
+      if (!targets.length) { toast('That marble is blocked in right now'); shakeHead(c); }
     } else {
       if (sel !== null && s.board[c] === -1 && E.CELL_TIP[c] >= 0 && !E.canLand(s, s.turn, c)) {
         toast('You can only land in your start, your target, or the centre');
+        shakeHead(sel);
+      } else if (sel !== null) {
+        droopBlob(sel);
       }
       sel = null; targets = [];
     }
@@ -1215,24 +1283,32 @@
       if (n >= 0 && n !== jumper && G && G.state.board[n] >= 0) shudder(n, 'tremble');
     }
   }
-  function pulseHole(cell, tip, kind) {
+  function pulseHole(cell, tip, kind, scale) {
     if (reduceMotion() || !L.ripples) return;
-    const p = pos(cell), col = COLORS[tip].hex;
+    const p = pos(cell), col = COLORS[tip].hex, k = scale || 1;
+    const chain = k > 1.05;
     const g = el('g', { class: 'ripple', transform: `translate(${p.x},${p.y})` }, L.ripples);
     if (kind === 'neigh') {
-      el('circle', { r: 0.34, class: 'hole-ripple', fill: col, stroke: col }, g);
+      el('circle', { r: 0.34 * k, class: 'hole-ripple', fill: col, stroke: col }, g);
+    } else if (kind === 'trail') {
+      el('circle', { r: 0.32, class: 'hole-glow hole-trail', fill: col, stroke: col }, g);
     } else {
-      el('circle', { r: 0.36, class: 'hole-glow', fill: col, stroke: col }, g);
-      el('circle', { r: 0.36, class: 'hole-ring', stroke: col }, g);
+      el('circle', { r: 0.36 * k, class: 'hole-glow' + (chain ? ' chain' : ''), fill: col, stroke: col }, g);
+      el('circle', { r: 0.36 * k, class: 'hole-ring' + (chain ? ' chain' : ''), stroke: col }, g);
     }
-    later(() => { if (g.parentNode) g.parentNode.removeChild(g); }, 950);
+    later(() => { if (g.parentNode) g.parentNode.removeChild(g); }, kind === 'trail' ? 1450 : (chain ? 1100 : 950));
   }
-  function flashLanding(cell, tip) {
-    pulseHole(cell, tip, 'land');
+  function flashLanding(cell, tip, hops) {
+    const k = hops && hops >= 3 ? 1 + Math.min(0.75, (hops - 2) * 0.2) : 1;
+    pulseHole(cell, tip, 'land', k);
     for (let d = 0; d < 6; d++) {
       const n = E.NEIGH[cell * 6 + d];
-      if (n >= 0) later(() => pulseHole(n, tip, 'neigh'), 70);
+      if (n >= 0) later(() => pulseHole(n, tip, 'neigh', k), 70);
     }
+  }
+  function flashTrail(path, tip) {
+    if (reduceMotion() || !path || path.length < 3) return;
+    path.forEach((c, i) => later(() => pulseHole(c, tip, 'trail'), i * 70));
   }
   function animate(path, tip) {
     return new Promise((resolve) => {
@@ -1245,12 +1321,13 @@
       const segDur = hop ? 320 : 240, total = segDur * (path.length - 1), t0 = performance.now();
       let lastSeg = -1;
       if (reduceMotion()) { resolve(); L.anim.innerHTML = ''; return; }
+      if (path.length >= 3) flashTrail(path, tip);
       for (let i = 0; i < path.length - 1; i++) {
         if (hop) {
           const over = midCell(path[i], path[i + 1]);
           if (over != null) setTimeout(() => hopOi(over, path[path.length - 1]), i * segDur + segDur * 0.35);
         }
-        setTimeout(() => { trembleAdj(path[i + 1], path[0]); flashLanding(path[i + 1], tip); }, i * segDur + segDur * 0.92);
+        setTimeout(() => { trembleAdj(path[i + 1], path[0]); flashLanding(path[i + 1], tip, path.length); }, i * segDur + segDur * 0.92);
       }
       // Take-off stretch, mid-air hold, landing squash (then a short jiggle after the last segment).
       const squash = (u, isHop) => {
@@ -1371,7 +1448,7 @@
     if (!G || $('game').hidden) return;
     pokeIdle();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-    else if (e.key === 'Escape') { sel = null; targets = []; hintMv = null; renderFx(); }
+    else if (e.key === 'Escape') { if (sel != null) droopBlob(sel); sel = null; targets = []; hintMv = null; renderFx(); }
   });
 
   // ---------------- win / toast ----------------
