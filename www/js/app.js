@@ -1591,7 +1591,8 @@
         const ang = Math.random() * Math.PI * 2;
         dx = Math.cos(ang); dy = Math.sin(ang);
       }
-      const amp = 3.2 + Math.random() * 4.2;
+      // In SVG, 1px === 1 user unit. A 3–7px recoil was several holes off the board.
+      const amp = 0.035 + Math.random() * 0.025; // ≤0.06 board units
       const rot = (5 + Math.random() * 8) * (dx < 0 ? -1 : 1);
       const dur = 0.26 + Math.random() * 0.16;
       m.style.setProperty('--shudder-x', amp * dx + 'px');
