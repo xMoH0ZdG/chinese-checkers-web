@@ -140,12 +140,12 @@
   function addTargetMark(t, col, role) {
     const ap = pos(E.TIP_CELL[t]), len = Math.hypot(ap.x, ap.y) || 1;
     const g = el('g', { class: 'tmark' + (role === 'foreign' ? ' foreign' : ''), transform: `translate(${ap.x + (ap.x / len) * 0.88},${ap.y + (ap.y / len) * 0.88})` }, L.marks);
-    if (role === 'foreign') g.style.opacity = 0.55;
+    g.style.opacity = role === 'foreign' ? 0.4 : 0.7;
     const inner = el('g', { class: 'tmark-up' }, g);
     inner.style.transform = `rotate(${-viewAngle}deg)`;
-    el('circle', { r: 0.2, fill: '#15122a', stroke: col, 'stroke-width': 0.06 }, inner);
-    el('circle', { r: 0.08, fill: col }, inner);
-    el('path', { d: 'M0,-0.2 L0,-0.52 L0.36,-0.36 Z', fill: col, stroke: '#fff', 'stroke-width': 0.04, 'stroke-linejoin': 'round' }, inner);
+    el('circle', { r: 0.16, fill: '#15122acc', stroke: col, 'stroke-width': 0.045 }, inner);
+    el('circle', { r: 0.06, fill: col }, inner);
+    el('path', { d: 'M0,-0.16 L0,-0.42 L0.28,-0.29 Z', fill: col, stroke: '#fff', 'stroke-width': 0.03, 'stroke-linejoin': 'round' }, inner);
   }
   function paintZones() {
     if (!L.zones) return;
@@ -161,57 +161,90 @@
       const isMine = t === myStart || t === myGoal;
       const role = isOff ? 'off' : (isMine ? 'mine' : 'foreign');
       const fillOwner = startP >= 0 ? startP : goalP;
-      const fillCol = isOff ? '#0c0a18' : COLORS[s.seats[fillOwner]].hex;
-      const fillOp = isOff ? 0.62 : (role === 'foreign' ? (startP >= 0 ? 0.14 : 0.26) : (startP >= 0 ? 0.22 : 0.42));
+      const raw = isOff ? '#0c0a18' : COLORS[s.seats[fillOwner]].hex;
+      const fillCol = isOff ? raw : shade(raw, -0.25);
+      const fillOp = isOff ? 0.4 : (role === 'foreign' ? 0.07 : (startP >= 0 ? 0.10 : 0.14));
       const poly = el('polygon', { points: tipPoints(t, 0.58), class: 'zone-fill ' + role }, L.zones);
       poly.style.fill = fillCol; poly.style.fillOpacity = fillOp;
       if (goalP >= 0) {
         const col = COLORS[s.seats[goalP]].hex;
-        const glow = el('polygon', { points: tipPoints(t, 0.64), class: 'zone-target-glow' }, L.zoneLine);
-        glow.style.stroke = col; if (role === 'foreign') glow.style.opacity = 0.18;
         const line = el('polygon', { points: tipPoints(t, 0.64), class: 'zone-target ' + role }, L.zoneLine);
-        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.5;
+        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.32;
         addTargetMark(t, col, role);
       } else if (startP >= 0) {
         const col = COLORS[s.seats[startP]].hex;
         const line = el('polygon', { points: tipPoints(t, 0.58), class: 'zone-start ' + role }, L.zoneLine);
-        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.4;
+        line.style.stroke = col; if (role === 'foreign') line.style.opacity = 0.22;
       }
       E.HOME[t].forEach((c) => {
         const h = $('h' + c);
         if (isOff) { h.setAttribute('class', 'hole off'); return; }
         const col = COLORS[s.seats[goalP >= 0 ? goalP : startP]].hex;
         h.setAttribute('class', 'hole home ' + role + (goalP >= 0 ? ' goal' : ' start'));
-        h.style.stroke = col; h.style.fill = col + (goalP >= 0 ? '44' : '26');
-        if (role === 'foreign') h.style.opacity = '0.65';
+        h.style.stroke = col + (goalP >= 0 ? '66' : '44');
+        h.style.fill = col + (goalP >= 0 ? '18' : '0d');
+        if (role === 'foreign') h.style.opacity = '0.45';
       });
     }
   }
-  const BLOB_D = 'M0.50,-0.02 C0.56,0.14 0.40,0.38 0.20,0.50 C-0.06,0.62 -0.54,0.34 -0.52,0.02 C-0.50,-0.24 -0.30,-0.52 0.04,-0.50 C0.34,-0.48 0.46,-0.20 0.50,-0.02 Z';
-  function marbleEl(tip, x, y, phase) {
+  const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function later(fn, ms) { return setTimeout(fn, ms); }
+  function scheduleJiggle(g) {
+    if (reduceMotion()) return;
+    later(() => {
+      if (!g.isConnected) return;
+      if (g.classList.contains('hopping') || g.classList.contains('flinch') || g.classList.contains('tremble')) {
+        scheduleJiggle(g); return;
+      }
+      g.classList.add('jiggle');
+      later(() => { g.classList.remove('jiggle'); scheduleJiggle(g); }, 620);
+    }, 6000 + Math.random() * 9000);
+  }
+  function scheduleBlink(g) {
+    if (reduceMotion()) return;
+    later(() => {
+      if (!g.isConnected) return;
+      if (!g.classList.contains('hopping')) {
+        g.classList.add('blink');
+        later(() => g.classList.remove('blink'), 180);
+      }
+      scheduleBlink(g);
+    }, 2800 + Math.random() * 6000);
+  }
+  function setGlance(g, dx, dy) {
+    const looks = g.querySelectorAll('.look');
+    const len = Math.hypot(dx, dy);
+    if (!len) { looks.forEach((n) => n.setAttribute('transform', 'translate(0,0)')); return; }
+    const ang = viewAngle * Math.PI / 180;
+    const sx = (dx * Math.cos(ang) - dy * Math.sin(ang)) / len;
+    const sy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / len;
+    looks.forEach((n) => n.setAttribute('transform', `translate(${sx * 0.024},${sy * 0.024})`));
+  }
+  function marbleEl(tip, x, y, live) {
     const g = el('g', { class: 'marble', transform: `translate(${x},${y})`, filter: 'url(#shadow)' });
-    const inner = el('g', { class: 'inner' }, g); // counter-rotated so the light always comes from the top-left
+    const inner = el('g', { class: 'inner' }, g); // counter-rotated so eyes and shine stay upright
     inner.style.transform = `rotate(${-viewAngle}deg)`;
     const blob = el('g', { class: 'blob' }, inner);
-    if (phase != null) blob.style.animationDelay = (-((phase * 17) % 38) / 10) + 's';
-    el('path', { class: 'blob-shape', d: BLOB_D, fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.035 }, blob);
+    el('circle', { r: 0.42, class: 'blob-shape', fill: `url(#g${tip})`, stroke: shade(COLORS[tip].hex, -0.55), 'stroke-width': 0.035 }, blob);
     el('ellipse', { cx: 0.05, cy: 0.18, rx: 0.22, ry: 0.12, class: 'blob-shade' }, blob);
     el('ellipse', { cx: -0.14, cy: -0.16, rx: 0.13, ry: 0.08, class: 'hl', transform: 'rotate(-32 -0.14 -0.16)' }, blob);
     el('ellipse', { cx: -0.04, cy: -0.23, rx: 0.05, ry: 0.03, class: 'hl2' }, blob);
     const addEye = (cx, cy) => {
       const eg = el('g', { class: 'eye', transform: `translate(${cx},${cy})` }, blob);
-      el('ellipse', { rx: 0.075, ry: 0.09, class: 'eye-white' }, eg);
-      el('ellipse', { cy: 0.016, rx: 0.034, ry: 0.04, class: 'eye-pupil' }, eg);
-      el('ellipse', { cx: -0.012, cy: -0.02, rx: 0.014, ry: 0.012, class: 'eye-shine' }, eg);
+      el('ellipse', { rx: 0.09, ry: 0.11, class: 'eye-white' }, eg);
+      const look = el('g', { class: 'look' }, eg);
+      el('ellipse', { cy: 0.018, rx: 0.04, ry: 0.048, class: 'eye-pupil' }, look);
+      el('ellipse', { cx: -0.014, cy: -0.018, rx: 0.016, ry: 0.014, class: 'eye-shine' }, look);
     };
-    addEye(-0.11, -0.02); addEye(0.13, -0.02);
+    addEye(-0.13, -0.05); addEye(0.13, -0.05);
+    if (live !== false) { scheduleJiggle(g); scheduleBlink(g); }
     return g;
   }
   function renderMarbles() {
     L.marbles.innerHTML = '';
     const s = G.state;
-    for (let p = 0; p < s.n; p++) s.marbles[p].forEach((c, i) => {
-      const q = pos(c), g = marbleEl(s.seats[p], q.x, q.y, p * 10 + i + c);
+    for (let p = 0; p < s.n; p++) s.marbles[p].forEach((c) => {
+      const q = pos(c), g = marbleEl(s.seats[p], q.x, q.y, true);
       g.dataset.c = c; if (c === sel) g.classList.add('picked');
       L.marbles.appendChild(g);
     });
@@ -369,14 +402,13 @@
     return new Promise((resolve) => {
       const src = L.marbles.querySelector(`[data-c="${path[0]}"]`);
       if (src) src.style.opacity = 0;
-      const p0 = pos(path[0]), g = marbleEl(tip, p0.x, p0.y, 0);
+      const p0 = pos(path[0]), g = marbleEl(tip, p0.x, p0.y, false);
       g.classList.add('hopping');
       L.anim.appendChild(g);
       const hop = path.length > 2 || Math.abs(pos(path[1]).x - p0.x) + Math.abs(pos(path[1]).y - p0.y) > 1.2;
-      const segDur = hop ? 300 : 230, total = segDur * (path.length - 1), t0 = performance.now();
+      const segDur = hop ? 320 : 240, total = segDur * (path.length - 1), t0 = performance.now();
       let lastSeg = -1;
-      const fast = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (fast) { resolve(); L.anim.innerHTML = ''; return; }
+      if (reduceMotion()) { resolve(); L.anim.innerHTML = ''; return; }
       for (let i = 0; i < path.length - 1; i++) {
         if (hop) {
           const over = midCell(path[i], path[i + 1]);
@@ -384,11 +416,18 @@
         }
         setTimeout(() => trembleAdj(path[i + 1], path[0]), i * segDur + segDur * 0.92);
       }
+      // Take-off stretch, mid-air hold, landing squash (then a short jiggle after the last segment).
       const squash = (u, isHop) => {
-        if (!isHop) { const k = Math.sin(u * Math.PI); return [1 + 0.08 * k, 1 - 0.06 * k]; }
-        if (u < 0.18) { const k = Math.sin((u / 0.18) * Math.PI); return [1 + 0.30 * k, 1 - 0.24 * k]; }
-        if (u < 0.82) { const k = Math.sin(((u - 0.18) / 0.64) * Math.PI); return [1 - 0.14 * k, 1 + 0.32 * k]; }
-        const k = Math.sin(((u - 0.82) / 0.18) * Math.PI); return [1 + 0.36 * k, 1 - 0.28 * k];
+        if (!isHop) {
+          if (u < 0.65) { const k = Math.sin((u / 0.65) * Math.PI); return [1 - 0.10 * k, 1 + 0.16 * k]; }
+          const k = Math.sin(((u - 0.65) / 0.35) * Math.PI); return [1 + 0.20 * k, 1 - 0.16 * k];
+        }
+        if (u < 0.72) {
+          const peak = 0.28 + 0.10 * Math.sin((u / 0.72) * Math.PI);
+          return [1 - peak, 1 + peak];
+        }
+        const k = Math.sin(((u - 0.72) / 0.28) * Math.PI);
+        return [1 + 0.42 * k, 1 - 0.34 * k];
       };
       (function frame(now) {
         const t = Math.max(0, Math.min(1, (now - t0) / total)), f = t * (path.length - 1), i = Math.min(path.length - 2, Math.floor(f)), u = f - i;
@@ -397,9 +436,18 @@
         const x = a.x + (b.x - a.x) * e, y = a.y + (b.y - a.y) * e;
         const lift = hop ? Math.sin(u * Math.PI) : 0;
         const [sx, sy] = squash(u, hop);
-        g.setAttribute('transform', `translate(${x},${y - lift * 0.42}) scale(${sx},${sy})`);
+        setGlance(g, b.x - a.x, b.y - a.y);
+        g.setAttribute('transform', `translate(${x},${y - lift * 0.48}) scale(${sx},${sy})`);
         if (t < 1) requestAnimationFrame(frame);
-        else { L.anim.innerHTML = ''; sfx.land(); resolve(); }
+        else {
+          sfx.land();
+          setGlance(g, 0, 0);
+          const end = pos(path[path.length - 1]);
+          g.setAttribute('transform', `translate(${end.x},${end.y})`);
+          g.classList.remove('hopping');
+          g.classList.add('land-jiggle');
+          later(() => { L.anim.innerHTML = ''; resolve(); }, 360);
+        }
       })(t0);
     });
   }

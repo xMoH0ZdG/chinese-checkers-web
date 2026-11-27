@@ -61,8 +61,8 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .legend{order:2;display:flex;align-items:center;justify-content:center;gap:.7rem;flex-wrap:wrap;padding:.05rem .8rem .15rem;font-size:.78rem;font-weight:600;color:var(--mut)}
 .legend .lg{display:inline-flex;align-items:center;gap:.32rem}
 .legend .lg i{display:block;width:15px;height:15px;border-radius:4px;flex:none}
-.legend .lg.start i{background:#c4b5fd3a;border:1.5px solid #c4b5fdaa}
-.legend .lg.target i{background:#e9d5ff70;border:2px dashed #f5e1ff;box-shadow:0 0 7px #c4b5fd99}
+.legend .lg.start i{background:#c4b5fd22;border:1px solid #c4b5fd66}
+.legend .lg.target i{background:#c4b5fd28;border:1.5px dashed #c4b5fd88}
 .legend .lg.off i{background:#141022;border:1.5px solid #2a2540}
 .lg-info{width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;font-size:.75rem;font-weight:800;cursor:pointer;padding:0;line-height:1}
 .lg-info:hover{background:var(--card2)}
@@ -94,31 +94,46 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 
 /* ---------- board svg ---------- */
 .hole{fill:#120e26;stroke:rgba(255,255,255,.07);stroke-width:.04}
-.hole.home{stroke-width:.07}
-.hole.home.goal{stroke-width:.09;stroke-dasharray:.08 .07}
+.hole.home{stroke-width:.045}
+.hole.home.goal{stroke-width:.05;stroke-dasharray:.07 .1}
 .hole.off{fill:#0a0814;stroke:rgba(255,255,255,.035)}
 .zone-fill{stroke:none;pointer-events:none}
-.zone-start{fill:none;stroke-width:.07;stroke-linejoin:round;pointer-events:none;opacity:.75}
-.zone-target{fill:none;stroke-width:.13;stroke-linejoin:round;stroke-dasharray:.18 .11;pointer-events:none}
-.zone-target-glow{fill:none;stroke-width:.28;stroke-linejoin:round;pointer-events:none;opacity:.45}
+.zone-start{fill:none;stroke-width:.04;stroke-linejoin:round;pointer-events:none;opacity:.28}
+.zone-target{fill:none;stroke-width:.055;stroke-linejoin:round;stroke-dasharray:.16 .18;pointer-events:none;opacity:.55}
 .tmark{pointer-events:none}
 .tmark-up{transform-box:fill-box;transform-origin:center;transition:transform .8s cubic-bezier(.5,0,.2,1)}
 .marble{transition:opacity .15s}
 .marble .inner{transition:transform .8s cubic-bezier(.5,0,.2,1);transform-box:fill-box;transform-origin:center}
-.marble .blob{transform-box:fill-box;transform-origin:center;animation:blobIdle 3.8s ease-in-out infinite}
-.marble.picked .blob{animation:blobPick .55s ease-in-out infinite}
+.marble .blob{transform-box:fill-box;transform-origin:center}
+.marble.jiggle .blob{animation:blobJiggle .6s ease-in-out}
 .marble.hopping .blob{animation:none}
+.marble.land-jiggle .blob{animation:landJiggle .35s ease-out}
 .marble.flinch .blob{animation:blobFlinch .38s ease-out}
 .marble.tremble .blob{animation:blobTremble .32s ease-out}
 .marble .hl{fill:rgba(255,255,255,.62)}
 .marble .hl2{fill:rgba(255,255,255,.78)}
-.marble .blob-shade{fill:rgba(0,0,0,.2)}
+.marble .blob-shade{fill:rgba(0,0,0,.18)}
 .marble .eye{transform-box:fill-box;transform-origin:center}
-.marble .eye-white{fill:#fffef8}
+.marble .eye-white{fill:#fffef8;stroke:#1a12301a;stroke-width:.012}
 .marble .eye-pupil{fill:#1a1230}
 .marble .eye-shine{fill:#fff}
+.marble .look{transition:transform .1s linear}
+.marble.blink .eye{animation:blink .16s ease-in}
 .marble.flinch .eye{animation:squint .36s ease-out}
+@keyframes blink{0%,100%{transform:scale(1,1)}40%{transform:scale(1.08,.1)}}
 @keyframes squint{0%,100%{transform:scale(1,1)}30%{transform:scale(1.15,.18)}65%{transform:scale(1.06,.4)}}
+@keyframes blobJiggle{
+  0%,100%{transform:rotate(0) scale(1)}
+  28%{transform:rotate(-7deg) scale(1.10,.88)}
+  58%{transform:rotate(6deg) scale(.90,1.10)}
+  80%{transform:rotate(-2deg) scale(1.04,.97)}
+}
+@keyframes landJiggle{
+  0%{transform:scale(1.22,.78)}
+  35%{transform:scale(.90,1.12)}
+  65%{transform:scale(1.08,.94)}
+  100%{transform:scale(1)}
+}
 @keyframes blobFlinch{
   0%,100%{transform:rotate(0) scale(1)}
   22%{transform:rotate(-9deg) scale(1.08,.84)}
@@ -129,15 +144,6 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
   0%,100%{transform:rotate(0) scale(1)}
   30%{transform:rotate(5deg) scale(1.05,.95)}
   60%{transform:rotate(-5deg) scale(.96,1.04)}
-}
-@keyframes blobIdle{
-  0%,100%{transform:rotate(-10deg) scale(1.10,.86)}
-  28%{transform:rotate(11deg) scale(.86,1.12)}
-  58%{transform:rotate(-5deg) scale(1.12,.88)}
-}
-@keyframes blobPick{
-  0%,100%{transform:rotate(-12deg) scale(1.16,.86) translateY(-0.02px)}
-  50%{transform:rotate(12deg) scale(.86,1.18) translateY(-0.14px)}
 }
 .hit{fill:transparent;cursor:pointer}
 .hit.nopt{cursor:default}
@@ -167,6 +173,6 @@ h1{margin:.2rem 0 0;text-align:center;font-size:1.9rem;letter-spacing:.3px}
 .toast{position:absolute;left:50%;bottom:max(90px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#000c;color:#fff;padding:.6rem 1rem;border-radius:999px;font-size:.9rem;z-index:30;max-width:90%;text-align:center;pointer-events:none}
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
-  .marble .blob,.marble.picked .blob,.marble.flinch .blob,.marble.tremble .blob,.marble.flinch .eye{animation:none!important}
+  .marble .blob,.marble.jiggle .blob,.marble.land-jiggle .blob,.marble.flinch .blob,.marble.tremble .blob,.marble.blink .eye,.marble.flinch .eye{animation:none!important}
 }
 
