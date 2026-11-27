@@ -144,15 +144,12 @@
     const tri = (tips) => tips.map((t) => { const p = pos(E.TIP_CELL[t]); return p.x + ',' + p.y; }).join(' ');
     const body = el('g', { class: 'board-body', fill: 'url(#wood)', stroke: 'url(#wood)', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, L.rot);
     el('polygon', { points: tri([1, 3, 5]) }, body); el('polygon', { points: tri([0, 2, 4]) }, body);
-    // Mask lives inside #rot so it shares the board rotation (a defs mask was misaligned after updateView).
-    const mask = el('mask', { id: 'boardMask', maskUnits: 'userSpaceOnUse' }, L.rot);
-    el('rect', { x: '-20', y: '-20', width: '40', height: '40', fill: '#000' }, mask);
-    const maskBody = el('g', { fill: '#fff', stroke: '#fff', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }, mask);
-    el('polygon', { points: tri([1, 3, 5]) }, maskBody); el('polygon', { points: tri([0, 2, 4]) }, maskBody);
-    L.zones = el('g', { class: 'zones', mask: 'url(#boardMask)' }, L.rot); L.holes = el('g', {}, L.rot); L.zoneLine = el('g', {}, L.rot);
+    const clip = el('clipPath', { id: 'starClip', clipPathUnits: 'userSpaceOnUse' }, defs);
+    el('path', { d: starClipD() }, clip);
+    L.zones = el('g', { class: 'zones', 'clip-path': 'url(#starClip)' }, L.rot); L.holes = el('g', {}, L.rot); L.zoneLine = el('g', {}, L.rot);
     L.ripples = el('g', { class: 'ripples' }, L.rot); L.trail = el('g', {}, L.rot); L.marbles = el('g', {}, L.rot);
     L.fx = el('g', {}, L.rot); L.marks = el('g', {}, L.rot); L.anim = el('g', {}, L.rot); L.hits = el('g', {}, L.rot);
-    L.zoneFills = L.zoneLines = L.zoneMarks = L.zoneBreathes = null;
+    L.zoneFills = L.zoneLines = L.zoneMarks = L.zoneBreathes = L.zonesPainted = null;
     L.fxPool = L.trailLine = L.trailStart = L.fxSel = L.fxHints = L.fxTgts = L.fxRings = null;
     for (const k of E.CELLS) {
       const p = pos(k.id);
@@ -172,25 +169,85 @@
       return (cx + (p.x - cx) * k) + ',' + (cy + (p.y - cy) * k);
     }).join(' ');
   }
-  /* Full star-point fan: apex past the rounded tip, base along the neck and slightly widened so the board mask cuts the true outline. */
-  function tipFillPoints(t) {
-    const [apex, b1, b2] = E.TIP_CORNERS[t].map(pos);
-    const len = Math.hypot(apex.x, apex.y) || 1;
-    const ax = apex.x + (apex.x / len) * 1.3, ay = apex.y + (apex.y / len) * 1.3;
-    const nx = b2.x - b1.x, ny = b2.y - b1.y, nl = Math.hypot(nx, ny) || 1;
-    // Tiny widen so the mask can catch the rounded shoulder; 1.05 spilled into neighbouring points.
-    const ex = (nx / nl) * 0.16, ey = (ny / nl) * 0.16;
-    return `${ax},${ay} ${b1.x - ex},${b1.y - ey} ${b2.x + ex},${b2.y + ey}`;
+  /* Each star point is the board outline of that point: large-triangle vertex,
+     rounded tip (stroke/2), sides offset to the stroked edge, base on the inner hexagon.
+     A wide fan is clipped once by #starClip so the fill matches the painted board exactly. */
+  const BOARD_STROKE = 1.7, BOARD_R = BOARD_STROKE / 2;
+  const tipPos = (t) => pos(E.TIP_CELL[t]);
+  const largeTri = (t) => (t % 2 === 0 ? [0, 2, 4] : [1, 3, 5]);
+  function vunit(x, y) { const n = Math.hypot(x, y) || 1; return { x: x / n, y: y / n }; }
+  function outNorm(A, B, C) {
+    const u = vunit(B.x - A.x, B.y - A.y);
+    let n = { x: -u.y, y: u.x };
+    const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+    if ((mx + n.x - C.x) ** 2 + (my + n.y - C.y) ** 2 < (mx - C.x) ** 2 + (my - C.y) ** 2) n = { x: -n.x, y: -n.y };
+    return n;
   }
-  // Per-tip fills balanced to read on the purple board (blue/purple need more chroma + opacity).
+  function hexVerts(t) {
+    const A = tipPos(t);
+    return largeTri(t).filter((i) => i !== t).map((i) => {
+      const B = tipPos(i);
+      return { x: A.x + (B.x - A.x) / 3, y: A.y + (B.y - A.y) / 3, toward: i };
+    });
+  }
+  function tipFanPoints(t) {
+    const A = tipPos(t), dir = vunit(A.x, A.y);
+    const apex = { x: A.x + dir.x * (BOARD_R + 0.5), y: A.y + dir.y * (BOARD_R + 0.5) };
+    const hs = hexVerts(t);
+    const ex = hs[1].x - hs[0].x, ey = hs[1].y - hs[0].y, el = Math.hypot(ex, ey) || 1;
+    const ux = ex / el, uy = ey / el, pad = 2.5;
+    const b0 = { x: hs[0].x - ux * pad, y: hs[0].y - uy * pad };
+    const b1 = { x: hs[1].x + ux * pad, y: hs[1].y + uy * pad };
+    return `${apex.x},${apex.y} ${b0.x},${b0.y} ${b1.x},${b1.y}`;
+  }
+  function lineHit(p1, d1, p2, d2) {
+    const det = d1.x * d2.y - d1.y * d2.x;
+    const t = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / det;
+    return { x: p1.x + t * d1.x, y: p1.y + t * d1.y };
+  }
+  function offsetEdge(t, toward) {
+    const A = tipPos(t), B = tipPos(toward);
+    const C = tipPos(largeTri(t).find((i) => i !== t && i !== toward));
+    const n = outNorm(A, B, C);
+    return { p: { x: A.x + n.x * BOARD_R, y: A.y + n.y * BOARD_R }, d: { x: B.x - A.x, y: B.y - A.y }, n, A };
+  }
+  function starArmpits() {
+    const arm = [];
+    for (let t = 0; t < 6; t++) {
+      const t2 = (t + 1) % 6;
+      const h1 = hexVerts(t), h2 = hexVerts(t2);
+      let toward1, toward2;
+      for (const a of h1) for (const b of h2) {
+        if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-6) { toward1 = a.toward; toward2 = b.toward; }
+      }
+      const o1 = offsetEdge(t, toward1), o2 = offsetEdge(t2, toward2);
+      arm.push({ p: lineHit(o1.p, o1.d, o2.p, o2.d), n1: o1.n, n2: o2.n });
+    }
+    return arm;
+  }
+  function starClipD() {
+    const arm = starArmpits();
+    let d = '';
+    for (let t = 0; t < 6; t++) {
+      const A = tipPos(t);
+      const prev = arm[(t + 5) % 6], next = arm[t];
+      const pL = { x: A.x + prev.n2.x * BOARD_R, y: A.y + prev.n2.y * BOARD_R };
+      const pR = { x: A.x + next.n1.x * BOARD_R, y: A.y + next.n1.y * BOARD_R };
+      d += (t === 0 ? `M ${prev.p.x},${prev.p.y}` : ` L ${prev.p.x},${prev.p.y}`);
+      d += ` L ${pL.x},${pL.y} A ${BOARD_R},${BOARD_R} 0 0 1 ${pR.x},${pR.y}`;
+    }
+    return d + ' Z';
+  }
+  // Player hues at a fixed ~0.26–0.30, light/chromatic so they read on the purple board.
   const ZONE_TINT = [
-    { fill: '#fb7373', start: 0.38, goal: 0.48 },
-    { fill: '#ffe566', start: 0.52, goal: 0.64 },
-    { fill: '#4ade80', start: 0.32, goal: 0.40 },
-    { fill: '#7dd3fc', start: 0.44, goal: 0.54 },
-    { fill: '#f9b4ff', start: 0.50, goal: 0.60 },
-    { fill: '#fdba74', start: 0.32, goal: 0.40 },
+    { fill: '#fb7373', op: 0.28 },
+    { fill: '#ffe566', op: 0.30 },
+    { fill: '#4ade80', op: 0.26 },
+    { fill: '#7dd3fc', op: 0.30 },
+    { fill: '#f9b4ff', op: 0.30 },
+    { fill: '#fdba74', op: 0.26 },
   ];
+  const ZONE_UNUSED = { fill: '#ffffff', op: 0.06 };
   function setAttr(node, k, v) { const s = String(v); if (node.getAttribute(k) !== s) node.setAttribute(k, s); }
   function setCss(node, k, v) { if (node.style[k] !== v) node.style[k] = v; }
   function addTargetMark(t, col, existing) {
@@ -215,43 +272,45 @@
     if (flag) { setAttr(flag, 'fill', col); setAttr(flag, 'stroke', '#fff'); }
     return g;
   }
+  function zoneColorTip(s, t) {
+    let startP = -1, goalP = -1;
+    s.seats.forEach((tip, p) => { if (tip === t) startP = p; if ((tip + 3) % 6 === t) goalP = p; });
+    if (startP < 0 && goalP < 0) return -1;
+    return s.seats[startP >= 0 ? startP : goalP];
+  }
   function paintZones() {
     if (!L.zones) return;
     const s = G.state;
     if (!L.zoneFills) {
       L.zoneFills = []; L.zoneLines = []; L.zoneMarks = []; L.zoneBreathes = [];
-      L.zoneOff = el('g', { class: 'zone-off' }, L.zones);
-      L.zoneOn = el('g', { class: 'zone-on' }, L.zones);
       for (let t = 0; t < 6; t++) {
-        L.zoneFills[t] = el('polygon', { points: tipFillPoints(t), class: 'zone-fill' }, L.zoneOff);
-        const wrap = el('g', { class: 'zone-breathe-wrap' }, L.zoneOn);
-        L.zoneBreathes[t] = el('polygon', { points: tipFillPoints(t), class: 'zone-breathe-fill' }, wrap);
+        L.zoneFills[t] = el('polygon', { points: tipFanPoints(t), class: 'zone-fill' }, L.zones);
+        const wrap = el('g', { class: 'zone-breathe-wrap' }, L.zones);
+        L.zoneBreathes[t] = el('polygon', { points: tipFanPoints(t), class: 'zone-breathe-fill' }, wrap);
         L.zoneLines[t] = el('polygon', { points: tipPoints(t, 0.12), class: 'zone-line' }, L.zoneLine);
         L.zoneMarks[t] = addTargetMark(t, '#000');
       }
     }
     const startOf = Array(6).fill(-1), goalOf = Array(6).fill(-1);
     s.seats.forEach((tip, p) => { startOf[tip] = p; goalOf[(tip + 3) % 6] = p; });
+    if (!L.zonesPainted) {
+      for (let t = 0; t < 6; t++) {
+        const tintTip = zoneColorTip(s, t);
+        const zt = tintTip < 0 ? ZONE_UNUSED : ZONE_TINT[tintTip];
+        const poly = L.zoneFills[t];
+        setAttr(poly, 'class', 'zone-fill');
+        setCss(poly, 'fill', zt.fill);
+        setCss(poly, 'fillOpacity', String(zt.op));
+        setCss(L.zoneBreathes[t], 'fill', zt.fill);
+      }
+      L.zonesPainted = true;
+    }
     const myGoal = (s.seats[s.turn] + 3) % 6;
     for (let t = 0; t < 6; t++) {
       const startP = startOf[t], goalP = goalOf[t];
       const isOff = startP < 0 && goalP < 0;
-      const kind = isOff ? 'off' : (goalP >= 0 ? 'goal' : 'start');
-      const fillOwner = startP >= 0 ? startP : goalP;
-      const tintTip = isOff ? -1 : s.seats[fillOwner];
-      const zt = (!isOff && ZONE_TINT[tintTip]) || { fill: '#16111f', start: 0.14, goal: 0.14 };
-      const fillCol = zt.fill;
-      const fillOp = String(isOff ? 0.14 : (kind === 'start' ? zt.start : zt.goal));
-      const poly = L.zoneFills[t];
-      setAttr(poly, 'class', 'zone-fill ' + kind);
-      setCss(poly, 'fill', fillCol);
-      setCss(poly, 'fillOpacity', fillOp);
-      const breathe = L.zoneBreathes[t];
-      setCss(breathe, 'fill', fillCol);
       const on = !isOff && t === myGoal && !reduceMotion();
-      breathe.parentNode.classList.toggle('on', on);
-      const bucket = isOff ? L.zoneOff : L.zoneOn;
-      if (poly.parentNode !== bucket) bucket.appendChild(poly);
+      L.zoneBreathes[t].parentNode.classList.toggle('on', on);
       const line = L.zoneLines[t], mark = L.zoneMarks[t];
       if (goalP >= 0) {
         const col = COLORS[s.seats[goalP]].hex;
